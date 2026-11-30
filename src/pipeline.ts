@@ -271,6 +271,17 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
     },
 
     dispose() {
+      for (const kernel of [
+        view,
+        reducer,
+        normalizer,
+        focuser,
+        upsampler,
+        dilater,
+        eroder,
+        sharpener,
+      ])
+        kernel.dispose()
       range.dispose()
       focusState.dispose()
       lowNearness.dispose()
