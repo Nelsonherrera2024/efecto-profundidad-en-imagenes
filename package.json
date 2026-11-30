@@ -1,7 +1,7 @@
 {
   "name": "img-auto-parallax",
   "type": "module",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "packageManager": "pnpm@12.18.0",
   "description": "Drop-in <img> replacement that estimates depth on the GPU and adds a pointer/gyro parallax effect",
   "author": "Anthony Fu <anthonyfu117@hotmail.com>",
