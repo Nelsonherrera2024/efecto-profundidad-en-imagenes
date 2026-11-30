@@ -391,3 +391,29 @@ img-auto-parallax {
     left 0.2s ease,
     width 0.2s ease;
 }
+
+/* ---- hero ------------------------------------------------------------------- */
+
+/* Registered so the frame eases between photo shapes instead of jumping. */
+@property --hero-ratio {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1.5;
+}
+
+/* As wide as the column allows, but never taller than the screen leaves room for. */
+.hero-figure {
+  --hero-max-height: max(240px, min(100svh - 260px, 72svh));
+  width: min(100%, var(--hero-max-height) * var(--hero-ratio));
+  transition: --hero-ratio 1s ease;
+}
+
+.hero-frame {
+  aspect-ratio: var(--hero-ratio);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-figure {
+    transition: none;
+  }
+}
