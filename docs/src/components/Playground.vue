@@ -324,6 +324,7 @@ function columnBorders(index: number): string[] {
         <template v-else-if="column.id === 'look'">
           <RangeControl v-model="settings.focusDepth" label="focus-depth" :min="0" :max="1" :step="0.01" :format="plain" />
           <RangeControl v-model="settings.defocus" label="defocus" :min="0" :max="1" :step="0.05" :format="(v: number) => v ? v.toFixed(2) : 'off'" />
+          <SwitchControl v-model="settings.refocus" label="refocus" hint="sharp when the pointer is away" />
           <SwitchControl v-model="settings.disabled" label="disabled" hint="a plain <img>" />
           <button type="button" class="button text-[11px] font-mono px-2.5 h-7 w-fit" @click="resetSettings">
             <span class="i-ph-arrow-counter-clockwise" /> reset

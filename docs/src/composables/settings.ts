@@ -14,6 +14,7 @@ export interface Settings {
   invert: boolean
   disabled: boolean
   defocus: number
+  refocus: boolean
 }
 
 /** The library's own defaults: snippets only list what differs. */
@@ -29,6 +30,7 @@ const LIBRARY_DEFAULTS: Readonly<Settings> = {
   invert: false,
   disabled: false,
   defocus: DEFAULTS.defocus,
+  refocus: false,
 }
 
 /** What this page starts with, and resets to: every image drifts gently. */
@@ -54,6 +56,7 @@ export const parallaxProps = computed(() => ({
   invert: settings.invert,
   disabled: settings.disabled,
   defocus: settings.defocus,
+  refocus: settings.refocus,
 }))
 
 /** Attributes that differ from the library defaults, in HTML form. */
@@ -73,6 +76,7 @@ export const changedAttributes = computed(() => {
   add('strength', settings.strength, LIBRARY_DEFAULTS.strength)
   add('focus-depth', settings.focusDepth, LIBRARY_DEFAULTS.focusDepth)
   add('defocus', settings.defocus, LIBRARY_DEFAULTS.defocus)
+  add('refocus', settings.refocus, false)
   add('smoothing', settings.smoothing, LIBRARY_DEFAULTS.smoothing)
   add('resolution', settings.resolution, LIBRARY_DEFAULTS.resolution)
   add('trigger', settings.trigger, LIBRARY_DEFAULTS.trigger)

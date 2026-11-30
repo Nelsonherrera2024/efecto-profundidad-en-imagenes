@@ -153,6 +153,7 @@ const attributes = [
   ['strength', '0.05', 'Maximum displacement, as a fraction of the image height (0–0.3).'],
   ['focus-depth', '0.5', 'Which depth stays still: 0 = background, 1 = foreground.'],
   ['defocus', '0', 'Depth of field (0–1). Focus pulls to whatever is under the pointer, and falls back to focus-depth at rest.'],
+  ['refocus', 'false', 'With defocus, bring the whole image back into focus while the pointer is not over it.'],
   ['trigger', 'auto', '`self-hover` (pointer over the image), `page-hover` (pointer anywhere on the page), `gyro`, `both` (self-hover and gyro), `manual`, or `auto`: gyro on touch, self-hover elsewhere.'],
   ['idle', 'none', '`sway` drifts gently while nobody interacts.'],
   ['smoothing', '150', 'Easing time constant in ms. 0 follows the input immediately.'],

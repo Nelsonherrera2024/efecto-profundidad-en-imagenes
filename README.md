@@ -47,6 +47,7 @@ export default defineConfig({
 | `model` | `configure()` | `depth-anything` (bundled), `midas` (on demand), `fastdepth` (bundled), or a `registerModel()` name. |
 | `view` | `image` | `depth` shows the depth map. |
 | `defocus` | `0` | Depth of field (0–1); focus follows what is under the pointer. |
+| `refocus` | `false` | With `defocus`, bring the whole image back into focus while the pointer is not over it. |
 
 The smoothed pointer is exposed as `--img-auto-parallax-x` / `--img-auto-parallax-y` (−1…1) for custom effects, plus `data-active` while someone is steering. Style the inner image and canvas with `::part(img | canvas)`.
 

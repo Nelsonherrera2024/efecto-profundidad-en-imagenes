@@ -137,6 +137,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
     'idle',
     'view',
     'defocus',
+    'refocus',
     'layer',
     'cutoff',
   ]
@@ -170,6 +171,8 @@ export class ImgAutoParallaxElement extends HTMLElement {
   #dirty = false
   /** 0..1: how much depth-of-field focus follows the pointer (eased). */
   #follow = 0
+  /** 0..1: how much of `defocus` is applied (eased); `refocus` fades it out while the pointer is away. */
+  #blur = 1
   /** Keep drawing until this time so the GPU-side focus pull can settle. */
   #settleUntil = 0
 
@@ -262,6 +265,10 @@ export class ImgAutoParallaxElement extends HTMLElement {
    */
   get defocus(): number { return parseNumber(this.getAttribute('defocus'), DEFAULTS.defocus, 0, 1) }
   set defocus(value: number) { this.setAttribute('defocus', String(value)) }
+
+  /** Bring the whole image back into focus while the pointer is not over it (depth of field only while hovering). */
+  get refocus(): boolean { return this.hasAttribute('refocus') }
+  set refocus(value: boolean) { this.toggleAttribute('refocus', value) }
 
   /**
    * `foreground` draws only what is nearer than `cutoff`; `flat` draws the whole photo
@@ -367,6 +374,15 @@ export class ImgAutoParallaxElement extends HTMLElement {
         break
       case 'disabled':
         this.#sync()
+        break
+      case 'refocus':
+        // Start in the right state rather than fading on the first frame.
+        if (!this.#hasDepth) {
+          this.#blur = value === null
+            ? 1
+            : 0
+        }
+        this.#requestRedraw()
         break
       case 'trigger':
         this.#updateInputs()
@@ -603,7 +619,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
       strength: this.strength,
       focus: this.focusDepth,
       depthView: this.view === 'depth',
-      blur: this.defocus,
+      blur: this.defocus * this.#blur,
       // Focus on what is under the pointer itself, regardless of `invert`.
       focusPoint: this.#focusUv ?? [this.#pointer[0] * 0.5 + 0.5, this.#pointer[1] * 0.5 + 0.5],
       follow: this.#follow,
@@ -655,7 +671,11 @@ export class ImgAutoParallaxElement extends HTMLElement {
     let moving = false
     // With page-hover, focus only follows the pointer while it is over this image.
     const pointerAway = this.#effectiveTrigger === 'page-hover' && !this.#focusUv
-    const followGoal = (this.#engaged && !pointerAway) || swaying
+    const steering = this.#engaged && !pointerAway
+    const followGoal = steering || swaying
+      ? 1
+      : 0
+    const blurGoal = steering || !this.refocus
       ? 1
       : 0
     if (Math.abs(followGoal - this.#follow) > 1e-3) {
@@ -664,6 +684,13 @@ export class ImgAutoParallaxElement extends HTMLElement {
     }
     else {
       this.#follow = followGoal
+    }
+    if (Math.abs(blurGoal - this.#blur) > 1e-3) {
+      this.#blur += (blurGoal - this.#blur) * easeFactor(dt, 250)
+      moving = true
+    }
+    else {
+      this.#blur = blurGoal
     }
     for (const axis of [0, 1] as const) {
       const delta = this.#target[axis] - this.#pointer[axis]
