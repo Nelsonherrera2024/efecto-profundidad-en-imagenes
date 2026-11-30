@@ -9,3 +9,6 @@ node_modules
 temp
 .eslintcache
 .vercel
+
+# Rendered promo video (docs/promo)
+docs/promo/out

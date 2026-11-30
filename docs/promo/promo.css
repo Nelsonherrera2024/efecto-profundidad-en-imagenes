@@ -1,0 +1,306 @@
+:root {
+  --bg: #000;
+  --line: rgb(255 255 255 / 0.14);
+  --text: #ededed;
+  --strong: #fff;
+  --muted: #a1a1a1;
+  --faint: #8f8f8f;
+  --sans: Geist, ui-sans-serif, system-ui, sans-serif;
+  --mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --serif: 'Instrument Serif', ui-serif, Georgia, serif;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+#stage {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg);
+  /* One design unit: 1px on the 1200 × 630 social image, scaled up for video. */
+  --u: 1px;
+}
+
+img-auto-parallax {
+  /* Frames are captured as soon as depth is ready: no fade-in. */
+  --img-auto-parallax-fade: 0s;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: transparent;
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---- the card: title, install and a framed photo (social image, video end card) ---- */
+
+.card {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(var(--u) * 600);
+  gap: calc(var(--u) * 56);
+  align-items: center;
+  padding: 0 calc(var(--u) * 64);
+  background:
+    radial-gradient(calc(var(--u) * 700) calc(var(--u) * 420) at 78% 50%, rgb(255 255 255 / 0.06), transparent 70%),
+    var(--bg);
+}
+
+.title {
+  margin: 0;
+  font: 400 calc(var(--u) * 66) / 1 var(--serif);
+  letter-spacing: -0.01em;
+  color: var(--strong);
+  white-space: nowrap;
+}
+
+.tagline {
+  margin: calc(var(--u) * 20) 0 0;
+  font: 300 calc(var(--u) * 29) / 1.3 var(--sans);
+  color: var(--strong);
+}
+
+.install {
+  margin-top: calc(var(--u) * 36);
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 12);
+  padding: calc(var(--u) * 11) calc(var(--u) * 16);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--u) * 8);
+  background: rgb(255 255 255 / 0.04);
+  font: 400 calc(var(--u) * 17) / 1 var(--mono);
+  color: var(--text);
+}
+
+.install .prompt {
+  color: var(--faint);
+}
+
+.meta {
+  margin-top: calc(var(--u) * 40);
+  display: grid;
+  gap: calc(var(--u) * 6);
+  font: 400 calc(var(--u) * 15) / 1.4 var(--mono);
+  color: var(--muted);
+}
+
+.meta strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.panel {
+  border: 1px solid var(--line);
+  border-radius: calc(var(--u) * 10);
+  background: #0a0a0a;
+  overflow: hidden;
+  box-shadow: 0 calc(var(--u) * 30) calc(var(--u) * 80) calc(var(--u) * -30) rgb(0 0 0 / 0.8);
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 10);
+  height: calc(var(--u) * 40);
+  padding: 0 calc(var(--u) * 14);
+  border-bottom: 1px solid var(--line);
+  font: 400 calc(var(--u) * 13.5) / 1 var(--mono);
+  color: var(--muted);
+}
+
+.panel-head .tag {
+  color: #ff8a65;
+}
+
+.panel-head .attr {
+  color: #7cc4ff;
+}
+
+.panel-head .value {
+  color: #b5e39a;
+}
+
+.frame {
+  position: relative;
+  aspect-ratio: 16 / 10;
+}
+
+.divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--u) * 1.5);
+  background: rgb(255 255 255 / 0.85);
+  box-shadow: 0 0 calc(var(--u) * 12) rgb(0 0 0 / 0.5);
+}
+
+/* ---- social image: before and after ---- */
+
+.og {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 30px;
+  padding: 46px 56px 52px;
+  /* Flat: a soft gradient bands badly in a 256-colour GIF. */
+  background: var(--bg);
+}
+
+.og-title {
+  margin: 0;
+  font: 400 58px / 1 var(--serif);
+  letter-spacing: -0.01em;
+  color: var(--strong);
+}
+
+.og-tagline {
+  margin: 14px 0 0;
+  font: 300 25px / 1.3 var(--sans);
+  color: var(--text);
+}
+
+.og-url {
+  position: absolute;
+  top: 58px;
+  right: 56px;
+  font: 400 15px / 1 var(--mono);
+  color: var(--muted);
+}
+
+.og-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  min-height: 0;
+}
+
+.og-row .panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.og-row .panel-head {
+  flex-shrink: 0;
+  height: 38px;
+  font-size: 14px;
+}
+
+.og-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  isolation: isolate;
+}
+
+.og-frame > img,
+.og-frame > img-auto-parallax {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.og-arrow {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font: 400 20px / 1 var(--sans);
+  color: var(--text);
+}
+
+/* ---- video captions ---- */
+
+.caption {
+  position: absolute;
+  left: 112px;
+  bottom: 104px;
+  color: #fff;
+  text-shadow: 0 2px 40px rgb(0 0 0 / 0.45);
+}
+
+.caption .big {
+  display: block;
+  font: 400 132px / 1 var(--serif);
+  letter-spacing: -0.01em;
+}
+
+.caption .small {
+  display: block;
+  margin-top: 26px;
+  font: 400 30px / 1.3 var(--mono);
+  color: rgb(255 255 255 / 0.85);
+}
+
+.shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.55), transparent 55%);
+}
+
+.grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 420px);
+  justify-content: center;
+  align-content: center;
+  gap: 36px;
+  padding-bottom: 200px;
+}
+
+.grid .tile {
+  height: 630px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.grid-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 92px;
+  text-align: center;
+}
+
+.grid-caption .big {
+  display: block;
+  font: 400 84px / 1 var(--serif);
+  color: #fff;
+}
+
+.grid-caption .small {
+  display: block;
+  margin-top: 22px;
+  font: 400 28px / 1 var(--mono);
+  color: var(--muted);
+}
