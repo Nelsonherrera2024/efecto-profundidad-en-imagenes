@@ -36,8 +36,19 @@ const LIBRARY_DEFAULTS: Readonly<Settings> = {
   precompiled: false,
 }
 
-/** What the playground starts with, and resets to: it drifts gently. */
-const PLAYGROUND_DEFAULTS: Readonly<Settings> = { ...LIBRARY_DEFAULTS, idle: 'sway' }
+/** How every demo on the page looks: gentle drift, slower easing, light focus that clears when you look away. */
+const DEMO = {
+  idle: 'sway',
+  smoothing: 300,
+  defocus: 0.2,
+  refocus: true,
+} as const
+
+/** What the playground starts with, and resets to: the demo look. */
+const PLAYGROUND_DEFAULTS: Readonly<Settings> = {
+  ...LIBRARY_DEFAULTS,
+  ...DEMO,
+}
 
 /** The playground's settings, bound to its own <img-auto-parallax> only. */
 export const settings = reactive<Settings>({ ...PLAYGROUND_DEFAULTS })
@@ -46,8 +57,8 @@ export function resetSettings(): void {
   Object.assign(settings, PLAYGROUND_DEFAULTS)
 }
 
-/** Every other image on the page: library defaults, drifting gently. Spread and override per instance. */
-export const pageProps = { idle: 'sway' } as const
+/** Every other image on the page: the demo look. Spread and override per instance. */
+export const pageProps = DEMO
 
 /**
  * The build-time depth map for a bundled image (`sheep.jpg` → `sheep.depth.png`).

@@ -25,7 +25,6 @@ const images = ref<PlaygroundImage[]>([
   photos['lantern-alley'],
   photos.umbrellas,
   photos['train-window'],
-  photos.bookstall,
   photos.sheep,
   photos['temple-path'],
   photos['stockholm-metro'],

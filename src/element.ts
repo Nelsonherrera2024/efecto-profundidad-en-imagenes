@@ -28,8 +28,11 @@ export type ParallaxState = 'static' | 'loading' | 'ready' | 'unsupported' | 'er
  * - `both`: self-hover and gyro
  * - `manual`: only `setPointer()`
  * - `auto` (default): gyro on touch devices, self-hover elsewhere
+ *
+ * Combine them with spaces, e.g. `trigger="page-hover gyro"`.
  */
-export type ParallaxTrigger = 'auto' | 'self-hover' | 'page-hover' | 'gyro' | 'both' | 'manual'
+export type ParallaxTrigger = 'auto' | 'self-hover' | 'page-hover' | 'gyro' | 'both' | 'manual' | (string & {})
+type ParallaxInput = 'self-hover' | 'page-hover' | 'gyro'
 const TRIGGERS: readonly ParallaxTrigger[] = [
   'auto',
   'self-hover',
@@ -109,6 +112,15 @@ const STYLE = /* css */ `
     transition: opacity var(--img-auto-parallax-fade, 0.3s) ease;
   }
   :host([data-state="ready"]) canvas { opacity: 1; }
+  /* While live, a press or drag steers the effect: no callout, selection or image drag.
+     Scrolling stays (no touch-action change), and a plain-image fallback keeps <img> behaviour. */
+  :host([data-state="ready"]) {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  :host([data-state="ready"]) img { -webkit-user-drag: none; }
   /* A foreground layer has no plain-image fallback: without depth it shows nothing. */
   :host([layer="foreground"]) img { visibility: hidden; }
 `
@@ -202,6 +214,9 @@ export class ImgAutoParallaxElement extends HTMLElement {
     this.addEventListener('pointermove', this.#onPointerMove)
     this.addEventListener('pointerleave', this.#onPointerLeave)
     this.addEventListener('click', this.#onClick)
+    this.addEventListener('pointerdown', this.#onPointerDown)
+    this.addEventListener('dragstart', this.#onDragStart)
+    this.addEventListener('contextmenu', this.#onContextMenu)
   }
 
   // ---- <img>-like API -------------------------------------------------------
@@ -260,7 +275,13 @@ export class ImgAutoParallaxElement extends HTMLElement {
   set resolution(value: number) { this.setAttribute('resolution', String(value)) }
 
   /** What drives the effect (default `auto`). */
-  get trigger(): ParallaxTrigger { return parseEnum(this.getAttribute('trigger'), TRIGGERS, DEFAULTS.trigger) }
+  get trigger(): ParallaxTrigger {
+    const tokens = triggerTokens(this.getAttribute('trigger'))
+    return tokens.length
+      ? tokens.join(' ')
+      : DEFAULTS.trigger
+  }
+
   set trigger(value: ParallaxTrigger) { this.setAttribute('trigger', value) }
 
   /** Reverse the direction of motion. */
@@ -435,13 +456,26 @@ export class ImgAutoParallaxElement extends HTMLElement {
       : option
   }
 
-  get #effectiveTrigger(): Exclude<ParallaxTrigger, 'auto'> {
-    const trigger = this.trigger
-    if (trigger !== 'auto')
-      return trigger
-    return prefersGyro()
-      ? 'gyro'
-      : 'self-hover'
+  /** The input sources the trigger enables (`manual` alone enables none). */
+  get #inputs(): Set<ParallaxInput> {
+    const tokens = triggerTokens(this.getAttribute('trigger'))
+    const inputs = new Set<ParallaxInput>()
+    for (const token of tokens.length
+      ? tokens
+      : ['auto']) {
+      if (token === 'self-hover' || token === 'page-hover' || token === 'gyro') {
+        inputs.add(token)
+      }
+      else if (token === 'both') {
+        inputs.add('self-hover').add('gyro')
+      }
+      else if (token === 'auto') {
+        inputs.add(prefersGyro()
+          ? 'gyro'
+          : 'self-hover')
+      }
+    }
+    return inputs
   }
 
   #setState(state: ParallaxState, error?: unknown): void {
@@ -739,7 +773,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
     const ease = easeFactor(dt, this.smoothing)
     let moving = false
     // With page-hover, focus only follows the pointer while it is over this image.
-    const pointerAway = this.#effectiveTrigger === 'page-hover' && !this.#focusUv
+    const pointerAway = this.#inputs.has('page-hover') && !this.#focusUv
     const steering = this.#engaged && !pointerAway
     const followGoal = steering || swaying
       ? 1
@@ -813,8 +847,8 @@ export class ImgAutoParallaxElement extends HTMLElement {
 
   /** Subscribe to the shared gyro / page-pointer sources the trigger needs. */
   #updateInputs(): void {
-    const trigger = this.#effectiveTrigger
-    const wantGyro = this.isConnected && (trigger === 'gyro' || trigger === 'both') && gyroAvailable()
+    const inputs = this.#inputs
+    const wantGyro = this.isConnected && inputs.has('gyro') && gyroAvailable()
     if (wantGyro && !this.#unsubscribeGyro) {
       this.#unsubscribeGyro = subscribeGyro((x, y) => {
         if (this.#visible)
@@ -826,7 +860,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
       this.#unsubscribeGyro = undefined
     }
 
-    const wantPage = this.isConnected && trigger === 'page-hover'
+    const wantPage = this.isConnected && inputs.has('page-hover')
     if (wantPage && !this.#unsubscribePage) {
       this.#unsubscribePage = subscribePagePointer(this.#onPagePointer)
     }
@@ -861,8 +895,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
 
   // The pointer only steers while it is over the image itself.
   #onPointerMove = (event: PointerEvent): void => {
-    const trigger = this.#effectiveTrigger
-    if (trigger !== 'self-hover' && trigger !== 'both')
+    if (!this.#inputs.has('self-hover'))
       return
     if (event.pointerType === 'touch' && this.#unsubscribeGyro)
       return
@@ -876,8 +909,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
   }
 
   #onPointerLeave = (event: PointerEvent): void => {
-    const trigger = this.#effectiveTrigger
-    if (trigger !== 'self-hover' && trigger !== 'both')
+    if (!this.#inputs.has('self-hover'))
       return
     if (event.pointerType === 'touch' && this.#unsubscribeGyro)
       return
@@ -885,6 +917,25 @@ export class ImgAutoParallaxElement extends HTMLElement {
   }
 
   // iOS only delivers orientation events after a user gesture grants access.
+  /** Whether the last press was a touch (or pen): long-press menus are suppressed only for those. */
+  #lastPointerTouch = false
+
+  #onPointerDown = (event: PointerEvent): void => {
+    this.#lastPointerTouch = event.pointerType !== 'mouse'
+  }
+
+  // Dragging the photo out of the page fights the parallax (Firefox ignores the CSS hint).
+  #onDragStart = (event: DragEvent): void => {
+    if (this.state === 'ready')
+      event.preventDefault()
+  }
+
+  // Long-press opens the image menu on Android; keep right-click (Save image…) on desktop.
+  #onContextMenu = (event: MouseEvent): void => {
+    if (this.state === 'ready' && this.#lastPointerTouch)
+      event.preventDefault()
+  }
+
   #onClick = (): void => {
     if (this.#unsubscribeGyro && needsGyroPermission())
       void requestGyroPermission()
@@ -918,4 +969,11 @@ async function loadImage(url: string): Promise<HTMLImageElement> {
   image.src = url
   await image.decode()
   return image
+}
+
+const TRIGGER_TOKENS = new Set<string>(TRIGGERS)
+
+/** Known trigger words from the attribute, lowercased; unknown ones are dropped. */
+function triggerTokens(value: string | null): string[] {
+  return (value ?? '').trim().toLowerCase().split(/\s+/).filter(token => TRIGGER_TOKENS.has(token))
 }

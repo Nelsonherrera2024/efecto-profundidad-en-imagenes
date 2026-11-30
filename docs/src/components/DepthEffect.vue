@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { ImgAutoParallaxElement } from 'img-auto-parallax'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { code } from '../code'
 import { depthFor, pageProps } from '../composables/settings'
@@ -15,25 +14,8 @@ const photo = photos.fern
 
 const cutoff = ref(0.55)
 
-const background = ref<ImgAutoParallaxElement>()
-const foreground = ref<ImgAutoParallaxElement>()
-
-// Both layers follow one pointer, so they move as a single picture.
-function steer(event: PointerEvent): void {
-  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  const x = ((event.clientX - rect.left) / rect.width) * 2 - 1
-  const y = ((event.clientY - rect.top) / rect.height) * 2 - 1
-  background.value?.setPointer(x, y)
-  foreground.value?.setPointer(x, y)
-}
-function release(): void {
-  background.value?.setPointer(null)
-  foreground.value?.setPointer(null)
-}
-
-// Both layers move as one plate (\`flat\` + \`foreground\` share a plane), like an
-// iPhone wallpaper, so nothing behind the subject is ever revealed.
-const layerProps = { ...pageProps, trigger: 'manual' } as const
+// Both layers have the same box, so page-hover (and tilt on phones) moves them in lockstep.
+const layerProps = { ...pageProps, trigger: 'page-hover gyro' } as const
 
 // ---- a live clock -----------------------------------------------------------------
 
@@ -52,9 +34,8 @@ const snippet = computed(() => code('lock-screen', { cutoff: cutoff.value, time:
     <!-- the phone -->
     <div class="mx-auto gap-6 grid justify-items-center">
       <div class="phone">
-        <div class="screen" @pointermove="steer" @pointerleave="release">
+        <div class="screen" data-no-zoom>
           <img-auto-parallax
-            ref="background"
             v-bind="layerProps"
             layer="flat"
             :cutoff="cutoff"
@@ -65,7 +46,6 @@ const snippet = computed(() => code('lock-screen', { cutoff: cutoff.value, time:
           />
           <time class="clock" aria-hidden="true">{{ time }}</time>
           <img-auto-parallax
-            ref="foreground"
             v-bind="layerProps"
             layer="foreground"
             :cutoff="cutoff"
@@ -134,8 +114,6 @@ const snippet = computed(() => code('lock-screen', { cutoff: cutoff.value, time:
   border-radius: 42px;
   background: #000;
   color: #fff;
-  cursor: crosshair;
-  touch-action: none;
   user-select: none;
 }
 

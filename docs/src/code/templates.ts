@@ -148,25 +148,16 @@ templates['lock-screen'] = {
   lang: 'html',
   code: `<div class="lock-screen">
   <img-auto-parallax src="/fern.jpg"
-    layer="flat" cutoff="SLOT_cutoff" trigger="manual" />
+    layer="flat" cutoff="SLOT_cutoff" trigger="page-hover gyro" />
   <time class="clock">SLOT_time</time>
   <img-auto-parallax src="/fern.jpg"
-    layer="foreground" cutoff="SLOT_cutoff" trigger="manual" />
+    layer="foreground" cutoff="SLOT_cutoff" trigger="page-hover gyro" />
 </div>
 
 <script type="module">
   import 'img-auto-parallax/define'
-
-  const screen = document.querySelector('.lock-screen')
-  const layers = screen.querySelectorAll('img-auto-parallax')
-  // one pointer drives both layers
-  screen.onpointermove = (e) => {
-    const r = screen.getBoundingClientRect()
-    const x = ((e.clientX - r.left) / r.width) * 2 - 1
-    const y = ((e.clientY - r.top) / r.height) * 2 - 1
-    layers.forEach(layer => layer.setPointer(x, y))
-  }
-  screen.onpointerleave = () => layers.forEach(l => l.setPointer(null))
+  // Same box, same trigger: both layers move together,
+  // with the pointer anywhere on the page, or the phone's tilt.
 </script>`,
 }
 
@@ -236,6 +227,7 @@ const ATTRIBUTES = {
   'view': 'string',
   'invert': 'boolean',
   'disabled': 'boolean',
+  'refocus': 'boolean',
 } as const
 
 /** Each attribute as one line, highlighted in the context of its framework. */

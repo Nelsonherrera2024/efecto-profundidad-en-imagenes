@@ -4,6 +4,7 @@ import { code } from './code'
 import CodeBlock from './components/CodeBlock.vue'
 import DepthEffect from './components/DepthEffect.vue'
 import Playground from './components/Playground.vue'
+import Zoom from './components/Zoom.vue'
 import { depthFor, pageProps } from './composables/settings'
 import { gallery, photos } from './gallery'
 
@@ -59,7 +60,8 @@ const layers = [
     title: 'focus',
     meta: 'defocus',
     text: 'Optional depth of field: whatever is under the pointer stays sharp, and the rest blurs by distance.',
-    props: { defocus: 0.9 },
+    // Keep the blur visible at rest: this row exists to show it.
+    props: { defocus: 0.9, refocus: false },
   },
 ] as const
 
@@ -109,7 +111,7 @@ const attributes = [
   ['focus-depth', '0.5', 'Which depth stays still: 0 = background, 1 = foreground.'],
   ['defocus', '0', 'Depth of field (0–1). Focus pulls to whatever is under the pointer, and falls back to focus-depth at rest.'],
   ['refocus', 'false', 'With defocus, bring the whole image back into focus while the pointer is not over it.'],
-  ['trigger', 'auto', '`self-hover` (pointer over the image), `page-hover` (pointer anywhere on the page), `gyro`, `both` (self-hover and gyro), `manual`, or `auto`: gyro on touch, self-hover elsewhere.'],
+  ['trigger', 'auto', '`self-hover` (pointer over the image), `page-hover` (pointer anywhere on the page), `gyro`, `both` (self-hover and gyro), `manual`, or `auto`: gyro on touch, self-hover elsewhere. Combine with spaces, e.g. `page-hover gyro`.'],
   ['idle', 'none', '`sway` drifts gently while nobody interacts.'],
   ['smoothing', '150', 'Easing time constant in ms. 0 follows the input immediately.'],
   ['invert', 'false', 'Reverse the direction of motion.'],
@@ -135,14 +137,13 @@ function inline(text: string): string {
 
 const heroImages = [
   photos['tokyo-street'],
-  photos['temple-path'],
-  photos['pour-over'],
-  photos['stockholm-metro'],
+  photos.bench,
+  photos['living-room'],
+  photos.umbrellas,
   photos.sheep,
-  photos.bookstall,
 ]
-/** The hero adds a touch of depth of field to the page defaults. */
-const heroProps = { ...pageProps, defocus: 0.2 } as const
+/** The hero uses the demo look as is. */
+const heroProps = pageProps
 const heroIndex = ref(0)
 const heroPaused = ref(false)
 const heroTag = computed(() => code('hero', { src: `/${heroImages[heroIndex.value]!.name}` }))
@@ -458,7 +459,6 @@ const stylingCode = code('styling')
         <h2 class="text-3xl tracking-[-0.02em] font-normal m-0">
           API Reference
         </h2>
-        <a :href="`${GITHUB}#readme`" class="text-sm muted transition hover:text-[var(--text)]">README →</a>
       </div>
       <p class="muted text-[15px] leading-relaxed m-0 mb-6 max-w-[72ch]">
         Every <code>&lt;img&gt;</code> attribute is forwarded (<code>src</code>, <code>srcset</code>, <code>sizes</code>, <code>alt</code>, <code>width</code>,
@@ -533,4 +533,5 @@ const stylingCode = code('styling')
       <a :href="GITHUB" class="transition hover:text-[var(--text)]">GitHub →</a>
     </div>
   </footer>
+  <Zoom />
 </template>
