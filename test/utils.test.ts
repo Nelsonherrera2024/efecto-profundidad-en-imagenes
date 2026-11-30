@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest'
+import { fitTransform } from '../src/fit'
+import { resolveModel } from '../src/models'
+import { fitWithin, inferenceSize, rgbaToNchw } from '../src/preprocess'
+import { dimensionToCss, easeFactor, parseEnum, parseNumber } from '../src/utils'
+
+describe('inferenceSize', () => {
+  it('follows the aspect ratio and snaps to the patch size', () => {
+    expect(inferenceSize({ multiple: 14 }, 1280, 960, 518)).toEqual([518, 392])
+    expect(inferenceSize({ multiple: 14 }, 960, 1280, 518)).toEqual([392, 518])
+    for (const size of inferenceSize({ multiple: 14 }, 1999, 333, 518))
+      expect(size % 14).toBe(0)
+  })
+
+  it('never goes below one patch', () => {
+    expect(inferenceSize({ multiple: 14 }, 5000, 10, 518)).toEqual([518, 14])
+  })
+
+  it('uses a fixed size when the model needs one', () => {
+    expect(inferenceSize({
+      fixedSize: [320, 256],
+    }, 1280, 960, 518)).toEqual([320, 256])
+  })
+
+  it('rejects empty sources', () => {
+    expect(() => inferenceSize({ multiple: 14 }, 0, 10, 518)).toThrow()
+  })
+})
+
+describe('rgbaToNchw', () => {
+  it('writes planar channels', () => {
+    const rgba = new Uint8ClampedArray([255, 0, 0, 255, 0, 255, 0, 255])
+    expect([
+      ...rgbaToNchw(rgba, 2, 1, 'unit'),
+    ]).toEqual([1, 0, 0, 1, 0, 0])
+  })
+
+  it('applies ImageNet normalisation', () => {
+    const [r] = rgbaToNchw(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1, 'imagenet')
+    expect(r).toBeCloseTo((1 - 0.485) / 0.229)
+  })
+})
+
+describe('helpers', () => {
+  it('fitWithin never upscales', () => {
+    expect(fitWithin(4000, 3000, 2048)).toEqual([2048, 1536])
+    expect(fitWithin(640, 480, 2048)).toEqual([640, 480])
+  })
+
+  it('parses attributes like <img>', () => {
+    expect(parseNumber(null, 1, 0, 2)).toBe(1)
+    expect(parseNumber('5', 1, 0, 2)).toBe(2)
+    expect(parseNumber('abc', 1, 0, 2)).toBe(1)
+    expect(parseEnum('HOVER', ['hover', 'gyro'], 'gyro')).toBe('hover')
+    expect(parseEnum('nope', ['hover', 'gyro'], 'gyro')).toBe('gyro')
+    expect(dimensionToCss('300')).toBe('300px')
+    expect(dimensionToCss('50%')).toBe(null)
+  })
+
+  it('eases toward the target', () => {
+    expect(easeFactor(1 / 60, 0)).toBe(1)
+    expect(easeFactor(1 / 60, 150)).toBeGreaterThan(0)
+    expect(easeFactor(1 / 60, 150)).toBeLessThan(1)
+  })
+
+  it('picks the bundled Depth Anything build only with shader-f16', () => {
+    expect(String(resolveModel('depth-anything', true).url)).toContain('depth-anything-v2-small-q4f16.onnx')
+    expect(String(resolveModel('depth-anything', false).url)).toContain('model_q4.onnx')
+    expect(String(resolveModel('fastdepth', false).url)).toContain('fastdepth-320x256.onnx')
+    expect(resolveModel('midas', false).fixedSize).toEqual([256, 256])
+  })
+})
+
+describe('model registry', () => {
+  it('resolves registered names and rejects unknown ones', async () => {
+    const { listModels, registerModel } = await import('../src/models')
+    registerModel('custom', {
+      url: '/custom.onnx',
+      inputName: 'x',
+      outputName: 'y',
+      normalization: 'unit',
+      output: { kind: 'relative' },
+    })
+    expect(listModels()).toContain('custom')
+    expect(String(resolveModel('custom', false).url)).toBe('/custom.onnx')
+    expect(() => resolveModel('nope', false)).toThrow(/unknown model/)
+  })
+})
+
+describe('fitTransform (object-fit)', () => {
+  it('fill maps one to one', () => {
+    expect(fitTransform('fill', [800, 400], [400, 400])).toEqual({
+      scale: [1, 1],
+      offset: [0, 0],
+    })
+  })
+
+  it('cover crops the overflowing axis, centred', () => {
+    // 2:1 box, square image: only the middle half of the image height shows.
+    expect(fitTransform('cover', [800, 400], [400, 400])).toEqual({
+      scale: [1, 0.5],
+      offset: [0, 0.25],
+    })
+    // 1:2 box, square image: the middle half of the width.
+    expect(fitTransform('cover', [400, 800], [400, 400])).toEqual({
+      scale: [0.5, 1],
+      offset: [0.25, 0],
+    })
+  })
+
+  it('contain letterboxes (uv leaves 0..1)', () => {
+    expect(fitTransform('contain', [800, 400], [400, 400])).toEqual({
+      scale: [2, 1],
+      offset: [-0.5, 0],
+    })
+    expect(fitTransform('contain', [400, 800], [400, 400])).toEqual({
+      scale: [1, 2],
+      offset: [0, -0.5],
+    })
+  })
+})

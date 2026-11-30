@@ -1,0 +1,812 @@
+import type { Gpu, Surface } from 'vgpu'
+import type { ObjectFit } from './fit'
+import type { DepthModelOption } from './models'
+import type { ParallaxPipeline } from './pipeline'
+import type { ModelSession } from './runtime'
+import { surface } from 'vgpu'
+import { gyroAvailable, needsGyroPermission, prefersGyro, requestGyroPermission, subscribeGyro } from './gyro'
+import { subscribePagePointer } from './page-pointer'
+import { createParallaxPipeline } from './pipeline'
+import { configEvents, getDefaultModel, getModelSession, hasWebGpu } from './runtime'
+import { clamp1, dimensionToCss, easeFactor, parseEnum, parseNumber } from './utils'
+
+/**
+ * - `static`      plain image: disabled, or not scrolled into view yet
+ * - `loading`     estimating depth for the current image (or loading the model)
+ * - `ready`       parallax active
+ * - `unsupported` no WebGPU, or the model failed to load: plain image
+ * - `error`       this image could not be used (e.g. cross-origin without CORS): plain image
+ */
+export type ParallaxState = 'static' | 'loading' | 'ready' | 'unsupported' | 'error'
+
+/**
+ * What drives the parallax:
+ * - `self-hover`: the pointer over this image
+ * - `page-hover`: the pointer anywhere on the page, relative to this image
+ * - `gyro`: device tilt
+ * - `both`: self-hover and gyro
+ * - `manual`: only `setPointer()`
+ * - `auto` (default): gyro on touch devices, self-hover elsewhere
+ */
+export type ParallaxTrigger = 'auto' | 'self-hover' | 'page-hover' | 'gyro' | 'both' | 'manual'
+const TRIGGERS: readonly ParallaxTrigger[] = [
+  'auto',
+  'self-hover',
+  'page-hover',
+  'gyro',
+  'both',
+  'manual',
+]
+
+/** Motion when nobody is interacting. */
+export type ParallaxIdle = 'none' | 'sway'
+const IDLES: readonly ParallaxIdle[] = ['none', 'sway']
+
+/** What the canvas shows: the photo, or the estimated depth (near = bright). */
+export type ParallaxView = 'image' | 'depth'
+const VIEWS: readonly ParallaxView[] = ['image', 'depth']
+
+/**
+ * What the element draws:
+ * - `image` (default): the photo with depth parallax
+ * - `foreground`: only what is nearer than `cutoff`, transparent elsewhere
+ * - `flat`: the whole photo moving rigidly with a `foreground` copy, as the plate behind it
+ */
+export type ParallaxLayer = 'image' | 'foreground' | 'flat'
+const LAYERS: readonly ParallaxLayer[] = ['image', 'foreground', 'flat']
+const LAYER_INDEX: Record<ParallaxLayer, 0 | 1 | 2> = { image: 0, foreground: 1, flat: 2 }
+
+/** Attributes forwarded verbatim to the inner `<img>`. */
+const IMG_ATTRIBUTES = [
+  'src',
+  'srcset',
+  'sizes',
+  'alt',
+  'width',
+  'height',
+  'loading',
+  'decoding',
+  'crossorigin',
+  'referrerpolicy',
+  'fetchpriority',
+] as const
+
+export const DEFAULTS = {
+  strength: 0.05,
+  focusDepth: 0.5,
+  smoothing: 150,
+  resolution: 518,
+  trigger: 'auto' as ParallaxTrigger,
+  idle: 'none' as ParallaxIdle,
+  view: 'image' as ParallaxView,
+  defocus: 0,
+  layer: 'image' as ParallaxLayer,
+  cutoff: 0.6,
+}
+
+const STYLE = /* css */ `
+  :host {
+    display: inline-block;
+    position: relative;
+    width: var(--_iap-width, auto);
+    height: var(--_iap-height, auto);
+  }
+  :host([hidden]) { display: none; }
+  img, canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+  }
+  /* object-fit / object-position on the element apply to the image, like on <img>. */
+  img { object-fit: inherit; object-position: inherit; }
+  canvas {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--img-auto-parallax-fade, 0.3s) ease;
+  }
+  :host([data-state="ready"]) canvas { opacity: 1; }
+  /* A foreground layer has no plain-image fallback: without depth it shows nothing. */
+  :host([layer="foreground"]) img { visibility: hidden; }
+`
+
+interface GpuView {
+  readonly gpu: Gpu
+  readonly output: Surface
+  readonly pipeline: ParallaxPipeline
+}
+
+/**
+ * `<img-auto-parallax>`: an `<img>` that estimates depth on the GPU and
+ * shifts its layers with the pointer or device tilt. Falls back to the plain
+ * image when disabled, without WebGPU, or when the image cannot be read.
+ */
+export class ImgAutoParallaxElement extends HTMLElement {
+  static readonly observedAttributes = [
+    ...IMG_ATTRIBUTES,
+    'disabled',
+    'model',
+    'strength',
+    'focus-depth',
+    'smoothing',
+    'resolution',
+    'trigger',
+    'invert',
+    'idle',
+    'view',
+    'defocus',
+    'layer',
+    'cutoff',
+  ]
+
+  readonly #img: HTMLImageElement
+  readonly #canvas: HTMLCanvasElement
+  #view: GpuView | undefined
+  #starting: Promise<void> | undefined
+  #lifecycle = 0
+  #estimateToken = 0
+  /** Key (model + resolution + url) of the in-flight or finished estimate. */
+  #estimatedKey: string | undefined
+  /** Model that failed for this element, so it is not retried on every scroll. */
+  #failedModel: string | undefined
+  #hasDepth = false
+  #visible = false
+  #resizeObserver: ResizeObserver | undefined
+  #intersectionObserver: IntersectionObserver | undefined
+  #unsubscribeGyro: (() => void) | undefined
+  #unsubscribePage: (() => void) | undefined
+  /** Where the pointer is over this image (0..1), for depth-of-field focus; null when not over it. */
+  #focusUv: [number, number] | null = null
+  #fit: ObjectFit = 'fill'
+
+  readonly #pointer: [number, number] = [0, 0]
+  readonly #target: [number, number] = [0, 0]
+  /** Someone is actively steering (hovering, tilting, or `setPointer`). */
+  #engaged = false
+  #raf: number | undefined
+  #lastTick: number | undefined
+  #dirty = false
+  /** 0..1: how much depth-of-field focus follows the pointer (eased). */
+  #follow = 0
+  /** Keep drawing until this time so the GPU-side focus pull can settle. */
+  #settleUntil = 0
+
+  constructor() {
+    super()
+    const root = this.attachShadow({ mode: 'open' })
+    const style = document.createElement('style')
+    style.textContent = STYLE
+    this.#img = document.createElement('img')
+    this.#img.part.add('img')
+    this.#canvas = document.createElement('canvas')
+    this.#canvas.part.add('canvas')
+    this.#canvas.setAttribute('aria-hidden', 'true')
+    root.append(style, this.#img, this.#canvas)
+
+    this.#img.addEventListener('load', () => {
+      this.#fit = readObjectFit(this)
+      this.dispatchEvent(new Event('load'))
+      if (this.#view && this.#active)
+        void this.#estimate()
+    })
+    this.#img.addEventListener('error', () => this.dispatchEvent(new Event('error')))
+    this.addEventListener('pointermove', this.#onPointerMove)
+    this.addEventListener('pointerleave', this.#onPointerLeave)
+    this.addEventListener('click', this.#onClick)
+  }
+
+  // ---- <img>-like API -------------------------------------------------------
+
+  get src(): string { return this.#img.src }
+  set src(value: string) { this.setAttribute('src', value) }
+  get alt(): string { return this.getAttribute('alt') ?? '' }
+  set alt(value: string) { this.setAttribute('alt', value) }
+  get currentSrc(): string { return this.#img.currentSrc }
+  get complete(): boolean { return this.#img.complete }
+  get naturalWidth(): number { return this.#img.naturalWidth }
+  get naturalHeight(): number { return this.#img.naturalHeight }
+  decode(): Promise<void> { return this.#img.decode() }
+
+  // ---- parallax options -----------------------------------------------------
+
+  /** Plain image when true: no model, no GPU work. */
+  get disabled(): boolean { return this.hasAttribute('disabled') }
+  set disabled(value: boolean) { this.toggleAttribute('disabled', value) }
+
+  /** Model for this element: `auto`, a preset (`q4f16`, `q4`, `fp16`, `fp32`) or a registered name. Defaults to `configure({ model })`. */
+  get model(): string | null { return this.getAttribute('model') }
+  set model(value: string | null) {
+    if (value === null)
+      this.removeAttribute('model')
+    else
+      this.setAttribute('model', value)
+  }
+
+  /** Maximum displacement as a fraction of the image height (0–0.3, default 0.05). */
+  get strength(): number { return parseNumber(this.getAttribute('strength'), DEFAULTS.strength, 0, 0.3) }
+  set strength(value: number) { this.setAttribute('strength', String(value)) }
+
+  /** Nearness of the plane that stays still: 0 = background, 1 = foreground (default 0.5). */
+  get focusDepth(): number { return parseNumber(this.getAttribute('focus-depth'), DEFAULTS.focusDepth, 0, 1) }
+  set focusDepth(value: number) { this.setAttribute('focus-depth', String(value)) }
+
+  /** Easing time constant in ms; 0 follows the input immediately (default 150). */
+  get smoothing(): number { return parseNumber(this.getAttribute('smoothing'), DEFAULTS.smoothing, 0, 5000) }
+  set smoothing(value: number) { this.setAttribute('smoothing', String(value)) }
+
+  /** Long side of the depth model input in px; higher is sharper and slower (default 518). */
+  get resolution(): number { return parseNumber(this.getAttribute('resolution'), DEFAULTS.resolution, 56, 1540) }
+  set resolution(value: number) { this.setAttribute('resolution', String(value)) }
+
+  /** What drives the effect (default `auto`). */
+  get trigger(): ParallaxTrigger { return parseEnum(this.getAttribute('trigger'), TRIGGERS, DEFAULTS.trigger) }
+  set trigger(value: ParallaxTrigger) { this.setAttribute('trigger', value) }
+
+  /** Reverse the direction of motion. */
+  get invert(): boolean { return this.hasAttribute('invert') }
+  set invert(value: boolean) { this.toggleAttribute('invert', value) }
+
+  /** Motion while nobody interacts (default `none`). */
+  get idle(): ParallaxIdle { return parseEnum(this.getAttribute('idle'), IDLES, DEFAULTS.idle) }
+  set idle(value: ParallaxIdle) { this.setAttribute('idle', value) }
+
+  /** `depth` shows the estimated depth map instead of the photo (default `image`). */
+  get view(): ParallaxView { return parseEnum(this.getAttribute('view'), VIEWS, DEFAULTS.view) }
+  set view(value: ParallaxView) { this.setAttribute('view', value) }
+
+  /**
+   * Depth of field (0–1, default 0 = off). Focus follows whatever is under the
+   * pointer (or the idle sway); at rest it falls back to `focus-depth`.
+   */
+  get defocus(): number { return parseNumber(this.getAttribute('defocus'), DEFAULTS.defocus, 0, 1) }
+  set defocus(value: number) { this.setAttribute('defocus', String(value)) }
+
+  /**
+   * `foreground` draws only what is nearer than `cutoff`; `flat` draws the whole photo
+   * moving in lockstep with it. Stack `flat`, your content, then `foreground` to tuck
+   * content behind the subject, like a lock-screen depth effect.
+   */
+  get layer(): ParallaxLayer { return parseEnum(this.getAttribute('layer'), LAYERS, DEFAULTS.layer) }
+  set layer(value: ParallaxLayer) { this.setAttribute('layer', value) }
+
+  /** Nearness threshold for `layer="foreground"` (0–1, default 0.6). */
+  get cutoff(): number { return parseNumber(this.getAttribute('cutoff'), DEFAULTS.cutoff, 0, 1) }
+  set cutoff(value: number) { this.setAttribute('cutoff', String(value)) }
+
+  /** Current lifecycle state; also reflected as the `data-state` attribute. */
+  get state(): ParallaxState {
+    return (this.dataset.state as ParallaxState | undefined) ?? 'static'
+  }
+
+  /**
+   * Steer the effect yourself, with `x`/`y` in -1..1. Pass `null` to release
+   * control. Works with any trigger; use `trigger="manual"` to ignore others.
+   */
+  setPointer(x: number | null, y = 0): void {
+    if (x === null)
+      this.#release()
+    else
+      this.#steer(x, y)
+  }
+
+  /** Re-run depth estimation for the current image. */
+  refresh(): void {
+    this.#estimateToken += 1
+    this.#estimatedKey = undefined
+    this.#failedModel = undefined
+    if (this.state === 'error' || this.state === 'unsupported')
+      delete this.dataset.state
+    this.#sync()
+    if (this.#view && this.#active)
+      void this.#estimate()
+  }
+
+  // ---- lifecycle -------------------------------------------------------------
+
+  connectedCallback(): void {
+    this.#lifecycle += 1
+    this.#resizeObserver = new ResizeObserver(() => this.#measure())
+    this.#resizeObserver.observe(this)
+    this.#intersectionObserver = new IntersectionObserver((entries) => {
+      this.#visible = entries.some(entry => entry.isIntersecting)
+      this.#sync()
+    }, { rootMargin: '200px' })
+    this.#intersectionObserver.observe(this)
+    configEvents.addEventListener('change', this.#onConfigChange)
+    this.#updateInputs()
+    this.#sync()
+  }
+
+  disconnectedCallback(): void {
+    this.#lifecycle += 1
+    this.#estimateToken += 1
+    this.#estimatedKey = undefined
+    this.#resizeObserver?.disconnect()
+    this.#intersectionObserver?.disconnect()
+    configEvents.removeEventListener('change', this.#onConfigChange)
+    this.#unsubscribeGyro?.()
+    this.#unsubscribeGyro = undefined
+    this.#unsubscribePage?.()
+    this.#unsubscribePage = undefined
+    this.#visible = false
+    this.#stopLoop()
+    this.#releaseView()
+  }
+
+  attributeChangedCallback(name: string, old: string | null, value: string | null): void {
+    if ((IMG_ATTRIBUTES as readonly string[]).includes(name)) {
+      if (value === null)
+        this.#img.removeAttribute(name)
+      else
+        this.#img.setAttribute(name, value)
+    }
+    switch (name) {
+      case 'width':
+      case 'height':
+        this.style.setProperty(`--_iap-${name}`, dimensionToCss(value))
+        break
+      case 'src':
+      case 'srcset':
+      case 'sizes':
+        // Hide the previous result until the new image has its own depth.
+        this.#estimateToken += 1
+        this.#estimatedKey = undefined
+        this.#hasDepth = false
+        if (this.#active && this.#view)
+          this.#setState('loading')
+        break
+      case 'model':
+        if (old !== value)
+          this.refresh()
+        break
+      case 'resolution':
+        if (this.#view && this.#active)
+          void this.#estimate()
+        break
+      case 'disabled':
+        this.#sync()
+        break
+      case 'trigger':
+        this.#updateInputs()
+        this.#release()
+        break
+      default:
+        this.#requestRedraw()
+    }
+  }
+
+  // ---- internals -------------------------------------------------------------
+
+  get #active(): boolean {
+    return this.isConnected && !this.disabled && hasWebGpu()
+  }
+
+  get #modelOption(): DepthModelOption {
+    return this.model ?? getDefaultModel()
+  }
+
+  get #modelName(): string {
+    const option = this.#modelOption
+    return typeof option === 'object'
+      ? String(option.url)
+      : option
+  }
+
+  get #effectiveTrigger(): Exclude<ParallaxTrigger, 'auto'> {
+    const trigger = this.trigger
+    if (trigger !== 'auto')
+      return trigger
+    return prefersGyro()
+      ? 'gyro'
+      : 'self-hover'
+  }
+
+  #setState(state: ParallaxState, error?: unknown): void {
+    if (this.dataset.state === state)
+      return
+    this.dataset.state = state
+    if (state === 'ready') {
+      this.dispatchEvent(new Event('parallax-ready'))
+    }
+    else if (state === 'error' || state === 'unsupported') {
+      this.dispatchEvent(new CustomEvent('parallax-error', {
+        detail: { state, error },
+      }))
+    }
+  }
+
+  /** Reconcile with the current flags: start, resume, or fall back to a plain image. */
+  #sync(): void {
+    if (!this.isConnected)
+      return
+    if (!hasWebGpu()) {
+      this.#setState('unsupported', new Error('WebGPU is not available.'))
+      return
+    }
+    if (this.disabled) {
+      this.#stopLoop()
+      this.#pointer[0] = this.#pointer[1] = this.#target[0] = this.#target[1] = 0
+      this.#engaged = false
+      this.#writePointerVars()
+      this.#setState('static')
+      return
+    }
+    if (!this.#visible || this.#failedModel === this.#modelName)
+      return
+    if (this.#view) {
+      if (this.#hasDepth) {
+        this.#setState('ready')
+        this.#requestRedraw()
+      }
+      else if (this.state !== 'error') {
+        void this.#estimate()
+      }
+      return
+    }
+    this.#starting ??= this.#start().finally(() => {
+      this.#starting = undefined
+    })
+  }
+
+  /** Create the per-element GPU state on the shared device, then estimate. */
+  async #start(): Promise<void> {
+    const lifecycle = this.#lifecycle
+    const modelName = this.#modelName
+    this.#setState('loading')
+    let session: ModelSession
+    try {
+      session = await getModelSession(this.#modelOption)
+    }
+    catch (error) {
+      if (lifecycle === this.#lifecycle) {
+        this.#failedModel = modelName
+        this.#setState('unsupported', error)
+      }
+      return
+    }
+    if (lifecycle !== this.#lifecycle || !this.isConnected)
+      return
+    try {
+      this.#view = {
+        gpu: session.gpu,
+        output: surface(session.gpu, this.#canvas, {
+          dpr: [1, 2],
+          alphaMode: 'premultiplied',
+        }),
+        pipeline: createParallaxPipeline(session.gpu),
+      }
+    }
+    catch (error) {
+      this.#releaseView()
+      this.#setState('unsupported', error)
+      return
+    }
+    this.#measure()
+    if (this.disabled) {
+      this.#setState('static')
+      return
+    }
+    await this.#estimate()
+  }
+
+  async #estimate(): Promise<void> {
+    const view = this.#view
+    if (!view || !this.#active)
+      return
+    const url = this.#img.currentSrc || this.#img.src
+    if (!url) {
+      this.#setState('static')
+      return
+    }
+    const modelName = this.#modelName
+    const resolution = this.resolution
+    const key = `${modelName} ${resolution} ${url}`
+    if (key === this.#estimatedKey)
+      return
+    this.#estimatedKey = key
+    const token = ++this.#estimateToken
+    const stale = (): boolean => token !== this.#estimateToken || this.#view !== view
+    // Keep showing the previous depth while only the model or resolution changes.
+    if (!this.#hasDepth)
+      this.#setState('loading')
+
+    let session: ModelSession
+    try {
+      session = await getModelSession(this.#modelOption)
+    }
+    catch (error) {
+      if (stale())
+        return
+      this.#estimatedKey = undefined
+      this.#failedModel = modelName
+      this.#hasDepth = false
+      this.#setState('unsupported', error)
+      return
+    }
+
+    try {
+      // A CORS-enabled copy: pixels must be readable for the model, while the
+      // visible <img> keeps the page's own loading behaviour.
+      const source = new Image()
+      source.crossOrigin = 'anonymous'
+      source.decoding = 'async'
+      source.src = url
+      await source.decode()
+      if (stale())
+        return
+      await session.estimate(source, { resolution }, (depth, prepared) => {
+        if (stale())
+          return
+        view.pipeline.update(depth, session.model, prepared)
+        this.#hasDepth = true
+        this.#draw(view)
+      })
+    }
+    catch (error) {
+      if (token !== this.#estimateToken)
+        return
+      this.#estimatedKey = undefined
+      this.#hasDepth = false
+      console.warn(`[img-auto-parallax] showing a plain image for ${url}:`, error)
+      this.#setState('error', error)
+      return
+    }
+    if (stale() || !this.#hasDepth)
+      return
+    if (this.disabled) {
+      this.#setState('static')
+    }
+    else {
+      this.#setState('ready')
+      this.#requestRedraw()
+    }
+  }
+
+  #releaseView(): void {
+    const view = this.#view
+    this.#view = undefined
+    this.#hasDepth = false
+    this.#estimatedKey = undefined
+    if (!view)
+      return
+    try {
+      view.pipeline.dispose()
+    }
+    catch {}
+    try {
+      view.output.dispose()
+    }
+    catch {}
+  }
+
+  #measure(): void {
+    const view = this.#view
+    if (!view)
+      return
+    // Layout size, unaffected by any CSS transform on the element.
+    const width = this.offsetWidth
+    const height = this.offsetHeight
+    if (width > 0 && height > 0)
+      view.output.resize([width, height])
+    this.#fit = readObjectFit(this)
+    this.#requestRedraw()
+  }
+
+  #draw(view: GpuView, dt = 1 / 60): void {
+    const sign = this.invert
+      ? -1
+      : 1
+    view.pipeline.draw(view.gpu, view.output, {
+      pointer: [this.#pointer[0] * sign, this.#pointer[1] * sign],
+      strength: this.strength,
+      focus: this.focusDepth,
+      depthView: this.view === 'depth',
+      blur: this.defocus,
+      // Focus on what is under the pointer itself, regardless of `invert`.
+      focusPoint: this.#focusUv ?? [this.#pointer[0] * 0.5 + 0.5, this.#pointer[1] * 0.5 + 0.5],
+      follow: this.#follow,
+      dt,
+      fit: this.#fit,
+      layer: LAYER_INDEX[this.layer],
+      cutoff: this.cutoff,
+    })
+  }
+
+  /** Expose the smoothed pointer to CSS, for your own effects. */
+  #writePointerVars(): void {
+    this.style.setProperty('--img-auto-parallax-x', this.#pointer[0].toFixed(4))
+    this.style.setProperty('--img-auto-parallax-y', this.#pointer[1].toFixed(4))
+    this.toggleAttribute('data-active', this.#engaged)
+  }
+
+  #requestRedraw(): void {
+    this.#dirty = true
+    if (this.#raf !== undefined || !this.#view || !this.#hasDepth || this.disabled)
+      return
+    this.#raf = requestAnimationFrame(this.#tick)
+  }
+
+  #stopLoop(): void {
+    if (this.#raf !== undefined)
+      cancelAnimationFrame(this.#raf)
+    this.#raf = undefined
+    this.#lastTick = undefined
+  }
+
+  #tick = (now: number): void => {
+    this.#raf = undefined
+    const view = this.#view
+    if (!view || !this.#hasDepth || this.disabled) {
+      this.#lastTick = undefined
+      return
+    }
+    const swaying = this.idle === 'sway' && !this.#engaged && this.#visible
+    if (swaying) {
+      const t = now / 1000
+      this.#target[0] = Math.sin(t * Math.PI * 2 / 7) * 0.6
+      this.#target[1] = Math.sin(t * Math.PI * 2 / 11) * 0.35
+    }
+    const dt = this.#lastTick === undefined
+      ? 1 / 60
+      : Math.min(0.1, (now - this.#lastTick) / 1000)
+    const ease = easeFactor(dt, this.smoothing)
+    let moving = false
+    // With page-hover, focus only follows the pointer while it is over this image.
+    const pointerAway = this.#effectiveTrigger === 'page-hover' && !this.#focusUv
+    const followGoal = (this.#engaged && !pointerAway) || swaying
+      ? 1
+      : 0
+    if (Math.abs(followGoal - this.#follow) > 1e-3) {
+      this.#follow += (followGoal - this.#follow) * easeFactor(dt, 250)
+      moving = true
+    }
+    else {
+      this.#follow = followGoal
+    }
+    for (const axis of [0, 1] as const) {
+      const delta = this.#target[axis] - this.#pointer[axis]
+      if (Math.abs(delta) > 1e-4) {
+        this.#pointer[axis] += delta * ease
+        moving = true
+      }
+      else {
+        this.#pointer[axis] = this.#target[axis]
+      }
+    }
+    if (moving && this.defocus > 0)
+      this.#settleUntil = now + 800
+    if (!moving && !this.#dirty && !swaying && now > this.#settleUntil) {
+      this.#lastTick = undefined
+      return
+    }
+    this.#dirty = false
+    try {
+      this.#draw(view, dt)
+      this.#writePointerVars()
+    }
+    catch (error) {
+      console.warn('[img-auto-parallax] draw failed, showing a plain image:', error)
+      this.#releaseView()
+      this.#setState('error', error)
+      return
+    }
+    this.#lastTick = now
+    this.#raf = requestAnimationFrame(this.#tick)
+  }
+
+  #steer(x: number, y: number): void {
+    this.#engaged = true
+    this.#target[0] = clamp1(x)
+    this.#target[1] = clamp1(y)
+    this.#requestRedraw()
+  }
+
+  #release(): void {
+    this.#engaged = false
+    this.#focusUv = null
+    this.#target[0] = this.#target[1] = 0
+    this.#requestRedraw()
+  }
+
+  #onConfigChange = (): void => {
+    if (this.model === null)
+      this.refresh()
+  }
+
+  /** Subscribe to the shared gyro / page-pointer sources the trigger needs. */
+  #updateInputs(): void {
+    const trigger = this.#effectiveTrigger
+    const wantGyro = this.isConnected && (trigger === 'gyro' || trigger === 'both') && gyroAvailable()
+    if (wantGyro && !this.#unsubscribeGyro) {
+      this.#unsubscribeGyro = subscribeGyro((x, y) => {
+        if (this.#visible)
+          this.#steer(x, y)
+      })
+    }
+    else if (!wantGyro && this.#unsubscribeGyro) {
+      this.#unsubscribeGyro()
+      this.#unsubscribeGyro = undefined
+    }
+
+    const wantPage = this.isConnected && trigger === 'page-hover'
+    if (wantPage && !this.#unsubscribePage) {
+      this.#unsubscribePage = subscribePagePointer(this.#onPagePointer)
+    }
+    else if (!wantPage && this.#unsubscribePage) {
+      this.#unsubscribePage()
+      this.#unsubscribePage = undefined
+    }
+  }
+
+  // Page-wide pointer, measured from this image's centre and scaled to the viewport,
+  // so every image on the page leans toward the cursor together.
+  #onPagePointer = (point: { x: number, y: number } | null): void => {
+    if (!this.#visible)
+      return
+    if (!point) {
+      this.#release()
+      return
+    }
+    const rect = this.getBoundingClientRect()
+    if (!rect.width || !rect.height)
+      return
+    const u = (point.x - rect.left) / rect.width
+    const v = (point.y - rect.top) / rect.height
+    this.#steer(
+      (point.x - (rect.left + rect.width / 2)) / Math.max(1, innerWidth / 2),
+      (point.y - (rect.top + rect.height / 2)) / Math.max(1, innerHeight / 2),
+    )
+    this.#focusUv = u >= 0 && u <= 1 && v >= 0 && v <= 1
+      ? [u, v]
+      : null
+  }
+
+  // The pointer only steers while it is over the image itself.
+  #onPointerMove = (event: PointerEvent): void => {
+    const trigger = this.#effectiveTrigger
+    if (trigger !== 'self-hover' && trigger !== 'both')
+      return
+    if (event.pointerType === 'touch' && this.#unsubscribeGyro)
+      return
+    const rect = this.getBoundingClientRect()
+    if (!rect.width || !rect.height)
+      return
+    const u = (event.clientX - rect.left) / rect.width
+    const v = (event.clientY - rect.top) / rect.height
+    this.#steer(u * 2 - 1, v * 2 - 1)
+    this.#focusUv = [u, v]
+  }
+
+  #onPointerLeave = (event: PointerEvent): void => {
+    const trigger = this.#effectiveTrigger
+    if (trigger !== 'self-hover' && trigger !== 'both')
+      return
+    if (event.pointerType === 'touch' && this.#unsubscribeGyro)
+      return
+    this.#release()
+  }
+
+  // iOS only delivers orientation events after a user gesture grants access.
+  #onClick = (): void => {
+    if (this.#unsubscribeGyro && needsGyroPermission())
+      void requestGyroPermission()
+  }
+}
+
+const OBJECT_FITS: readonly ObjectFit[] = [
+  'fill',
+  'contain',
+  'cover',
+  'none',
+  'scale-down',
+]
+
+/** `object-fit` set on the element itself (it computes even though it only applies to the inner <img>). */
+function readObjectFit(element: Element): ObjectFit {
+  const value = getComputedStyle(element).objectFit as ObjectFit
+  return OBJECT_FITS.includes(value)
+    ? value
+    : 'fill'
+}

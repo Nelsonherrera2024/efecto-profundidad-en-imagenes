@@ -1,0 +1,126 @@
+import type { DepthModelPreset, ParallaxIdle, ParallaxTrigger } from 'img-auto-parallax'
+import { DEFAULT_MODEL, DEFAULTS, MODEL_PRESETS, preload } from 'img-auto-parallax'
+import { computed, reactive, watch } from 'vue'
+
+export interface Settings {
+  model: DepthModelPreset
+  depthView: boolean
+  strength: number
+  focusDepth: number
+  smoothing: number
+  resolution: number
+  trigger: ParallaxTrigger
+  idle: ParallaxIdle
+  invert: boolean
+  disabled: boolean
+  defocus: number
+}
+
+/** The library's own defaults: snippets only list what differs. */
+const LIBRARY_DEFAULTS: Readonly<Settings> = {
+  model: DEFAULT_MODEL,
+  depthView: false,
+  strength: DEFAULTS.strength,
+  focusDepth: DEFAULTS.focusDepth,
+  smoothing: DEFAULTS.smoothing,
+  resolution: DEFAULTS.resolution,
+  trigger: DEFAULTS.trigger,
+  idle: DEFAULTS.idle,
+  invert: false,
+  disabled: false,
+  defocus: DEFAULTS.defocus,
+}
+
+/** What this page starts with, and resets to: every image drifts gently. */
+const PAGE_DEFAULTS: Readonly<Settings> = { ...LIBRARY_DEFAULTS, idle: 'sway' }
+
+/** One set of settings, bound to every <img-auto-parallax> on the page. */
+export const settings = reactive<Settings>({ ...PAGE_DEFAULTS })
+
+export function resetSettings(): void {
+  Object.assign(settings, PAGE_DEFAULTS)
+}
+
+/** Properties for `<img-auto-parallax v-bind="parallaxProps">`. */
+export const parallaxProps = computed(() => ({
+  model: settings.model,
+  view: settings.depthView ? 'depth' : 'image',
+  strength: settings.strength,
+  focusDepth: settings.focusDepth,
+  smoothing: settings.smoothing,
+  resolution: settings.resolution,
+  trigger: settings.trigger,
+  idle: settings.idle,
+  invert: settings.invert,
+  disabled: settings.disabled,
+  defocus: settings.defocus,
+}))
+
+/** Attributes that differ from the library defaults, in HTML form. */
+export const changedAttributes = computed(() => {
+  const out: [name: string, value: string | true][] = []
+  const add = (name: string, value: unknown, fallback: unknown): void => {
+    if (value === fallback || value === false)
+      return
+    out.push([
+      name,
+      value === true
+        ? true
+        : String(value),
+    ])
+  }
+  add('model', settings.model, LIBRARY_DEFAULTS.model)
+  add('strength', settings.strength, LIBRARY_DEFAULTS.strength)
+  add('focus-depth', settings.focusDepth, LIBRARY_DEFAULTS.focusDepth)
+  add('defocus', settings.defocus, LIBRARY_DEFAULTS.defocus)
+  add('smoothing', settings.smoothing, LIBRARY_DEFAULTS.smoothing)
+  add('resolution', settings.resolution, LIBRARY_DEFAULTS.resolution)
+  add('trigger', settings.trigger, LIBRARY_DEFAULTS.trigger)
+  add('idle', settings.idle, LIBRARY_DEFAULTS.idle)
+  add('view', settings.depthView ? 'depth' : 'image', 'image')
+  add('invert', settings.invert, false)
+  add('disabled', settings.disabled, false)
+  return out
+})
+
+// ---- model downloads -----------------------------------------------------------
+
+interface Download {
+  label: string
+  loaded: number
+  total?: number
+}
+
+const downloads = reactive(new Map<string, Download>())
+
+const labels = new Map(
+  Object.values(MODEL_PRESETS)
+    .flatMap(spec => [
+      spec,
+      ...(spec.fallback
+        ? [spec.fallback]
+        : []),
+    ])
+    .map(spec => [
+      String(spec.url),
+      spec.label ?? String(spec.url),
+    ]),
+)
+
+export function trackProgress({ url, loaded, total }: { url: string, loaded: number, total?: number }): void {
+  downloads.set(url, { label: labels.get(url) ?? url.split('/').pop() ?? url, loaded, total })
+}
+
+/** Download progress of the active model, while it is downloading. */
+export const activeDownload = computed(() => {
+  for (const download of downloads.values()) {
+    if (!download.total || download.loaded < download.total)
+      return download
+  }
+  return undefined
+})
+
+// Clear progress once a model is ready (the last chunk does not always land on `total`).
+watch(() => settings.model, (model) => {
+  void preload(model).catch(() => undefined).finally(() => downloads.clear())
+}, { immediate: true })

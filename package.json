@@ -1,0 +1,72 @@
+{
+  "name": "img-auto-parallax",
+  "type": "module",
+  "version": "0.0.0",
+  "packageManager": "pnpm@12.18.0",
+  "description": "Drop-in <img> replacement that estimates depth on the GPU and adds a pointer/gyro parallax effect",
+  "author": "Anthony Fu <anthonyfu117@hotmail.com>",
+  "license": "MIT",
+  "funding": "https://github.com/sponsors/antfu",
+  "homepage": "https://github.com/antfu/img-auto-parallax#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/antfu/img-auto-parallax.git"
+  },
+  "bugs": "https://github.com/antfu/img-auto-parallax/issues",
+  "keywords": [
+    "web-component",
+    "img",
+    "parallax",
+    "depth",
+    "depth-estimation",
+    "webgpu",
+    "depth-anything"
+  ],
+  "sideEffects": [
+    "./dist/define.mjs"
+  ],
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./define": "./dist/define.mjs",
+    "./models/*": "./models/*",
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.mts",
+  "files": [
+    "dist",
+    "models"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "pnpm -C docs dev",
+    "docs:build": "pnpm -C docs build",
+    "knip": "knip",
+    "lint": "eslint --cache",
+    "prepack": "nr build",
+    "release": "bumpp",
+    "test": "vitest",
+    "typecheck": "tsc && pnpm -C docs typecheck",
+    "ci": "pnpm run lint && pnpm run typecheck && pnpm run knip && pnpm run build && pnpm run test --run"
+  },
+  "dependencies": {
+    "onnxruntime-web": "catalog:prod",
+    "vgpu": "catalog:prod"
+  },
+  "devDependencies": {
+    "@antfu/eslint-config": "catalog:cli",
+    "@antfu/ni": "catalog:cli",
+    "@types/node": "catalog:types",
+    "@unocss/eslint-plugin": "catalog:",
+    "@webgpu/types": "catalog:types",
+    "bumpp": "catalog:cli",
+    "eslint": "catalog:cli",
+    "eslint-plugin-format": "catalog:",
+    "happy-dom": "catalog:testing",
+    "knip": "catalog:cli",
+    "publint": "catalog:cli",
+    "tsdown": "catalog:cli",
+    "typescript": "catalog:cli",
+    "vite": "catalog:cli",
+    "vitest": "catalog:testing"
+  }
+}

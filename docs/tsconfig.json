@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "jsx": "preserve",
+    "paths": {
+      "img-auto-parallax": ["../src/index.ts"],
+      "img-auto-parallax/define": ["../src/define.ts"]
+    },
+    "types": ["@webgpu/types", "vgpu/client", "vite/client", "node"]
+  },
+  "include": ["*.ts", "src/**/*.ts", "src/**/*.vue", "../src"]
+}

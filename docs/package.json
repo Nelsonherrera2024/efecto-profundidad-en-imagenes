@@ -1,0 +1,25 @@
+{
+  "name": "docs",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@ui-sdk/core": "catalog:",
+    "@ui-sdk/vue": "catalog:",
+    "img-auto-parallax": "workspace:*",
+    "shiki": "catalog:",
+    "vue": "catalog:"
+  },
+  "devDependencies": {
+    "@iconify-json/ph": "catalog:",
+    "@vitejs/plugin-vue": "catalog:",
+    "unocss": "catalog:",
+    "vite": "catalog:cli",
+    "vue-tsc": "catalog:"
+  }
+}
