@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { code } from './code'
 import CodeBlock from './components/CodeBlock.vue'
 import DepthEffect from './components/DepthEffect.vue'
@@ -146,7 +146,24 @@ const heroImages = [
 const heroProps = pageProps
 const heroIndex = ref(0)
 const heroPaused = ref(false)
+/** Off screen the loop stops, so a resizing frame never shifts what you are reading. */
+const heroInView = ref(true)
+const heroFigure = ref<HTMLElement>()
+let heroObserver: IntersectionObserver | undefined
 const heroTag = computed(() => code('hero', { src: `/${heroImages[heroIndex.value]!.name}` }))
+/** The frame follows the current photo's aspect ratio. */
+const heroRatio = computed(() => {
+  const [width, height] = heroImages[heroIndex.value]!.size
+  return width / height
+})
+/** The photo fading out keeps its effect until it is gone; every other hidden one is a plain, GPU-free image. */
+const heroLeaving = ref<number>()
+let heroLeaveTimer: ReturnType<typeof setTimeout> | undefined
+watch(heroIndex, (_, previous) => {
+  heroLeaving.value = previous
+  clearTimeout(heroLeaveTimer)
+  heroLeaveTimer = setTimeout(() => (heroLeaving.value = undefined), 1000)
+})
 
 // Loop every 6 s; pause while the pointer is on the image, and for reduced motion.
 let heroTimer: ReturnType<typeof setInterval> | undefined
@@ -155,7 +172,7 @@ function restartHero(): void {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches)
     return
   heroTimer = setInterval(() => {
-    if (!heroPaused.value && !document.hidden)
+    if (!heroPaused.value && heroInView.value && !document.hidden)
       heroIndex.value = (heroIndex.value + 1) % heroImages.length
   }, 6000)
 }
@@ -163,8 +180,18 @@ function showHero(index: number): void {
   heroIndex.value = index
   restartHero()
 }
-onMounted(restartHero)
-onBeforeUnmount(() => clearInterval(heroTimer))
+onMounted(() => {
+  restartHero()
+  heroObserver = new IntersectionObserver(([entry]) => {
+    heroInView.value = !!entry?.isIntersecting
+  }, { threshold: 0.5 })
+  heroObserver.observe(heroFigure.value!)
+})
+onBeforeUnmount(() => {
+  clearInterval(heroTimer)
+  heroObserver?.disconnect()
+  clearTimeout(heroLeaveTimer)
+})
 
 const precompile = {
   html: code('precompile.html'),
@@ -241,11 +268,11 @@ const stylingCode = code('styling')
         </div>
       </div>
 
-      <figure class="m-0" @pointerenter="heroPaused = true" @pointerleave="heroPaused = false">
+      <figure ref="heroFigure" class="hero-figure m-0 mx-auto" :style="{ '--hero-ratio': heroRatio }" @pointerenter="heroPaused = true" @pointerleave="heroPaused = false">
         <div class="panel">
           <CodeBlock bare class="border-b border-[var(--line)]" :code="heroTag" />
-          <!-- three photos cross-fading in a loop; each estimates nothing (precompiled maps) -->
-          <div class="aspect-[16/10] relative overflow-hidden">
+          <!-- photos cross-fading in a loop; each estimates nothing (precompiled maps) -->
+          <div class="hero-frame relative overflow-hidden">
             <img-auto-parallax
               v-for="(image, index) in heroImages"
               :key="image.src"
@@ -253,6 +280,7 @@ const stylingCode = code('styling')
               :src="image.src"
               :src-depth="depthFor(image.src)"
               :alt="image.alt"
+              :disabled="index !== heroIndex && index !== heroLeaving"
               class="transition-opacity duration-1000 inset-0 absolute"
               :class="index === heroIndex ? 'opacity-100' : 'opacity-0 pointer-events-none'"
               :aria-hidden="index === heroIndex ? undefined : 'true'"

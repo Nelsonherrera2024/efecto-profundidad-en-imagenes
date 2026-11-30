@@ -12,7 +12,7 @@ import { configEvents, getDefaultModel, getModelSession, getRenderGpu, hasWebGpu
 import { clamp1, dimensionToCss, easeFactor, parseEnum, parseNumber } from './utils'
 
 /**
- * - `static`      plain image: disabled, or not scrolled into view yet
+ * - `static`      plain image: disabled, or out of view (GPU resources released)
  * - `loading`     estimating depth for the current image (or loading the model)
  * - `ready`       parallax active
  * - `unsupported` no WebGPU, or the model failed to load: plain image
@@ -125,6 +125,9 @@ const STYLE = /* css */ `
   :host([layer="foreground"]) img { visibility: hidden; }
 `
 
+/** How long an element may stay out of view before its GPU resources are released. */
+const RELEASE_DELAY = 1000
+
 interface GpuView {
   readonly gpu: Gpu
   readonly output: Surface
@@ -168,6 +171,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
   #failedModel: string | undefined
   #hasDepth = false
   #visible = false
+  #releaseTimer: ReturnType<typeof setTimeout> | undefined
   #resizeObserver: ResizeObserver | undefined
   #intersectionObserver: IntersectionObserver | undefined
   #unsubscribeGyro: (() => void) | undefined
@@ -355,7 +359,11 @@ export class ImgAutoParallaxElement extends HTMLElement {
     this.#resizeObserver.observe(this)
     this.#intersectionObserver = new IntersectionObserver((entries) => {
       this.#visible = entries.some(entry => entry.isIntersecting)
-      this.#sync()
+      clearTimeout(this.#releaseTimer)
+      if (this.#visible)
+        this.#sync()
+      else
+        this.#releaseTimer = setTimeout(() => this.#hibernate(), RELEASE_DELAY)
     }, { rootMargin: '200px' })
     this.#intersectionObserver.observe(this)
     configEvents.addEventListener('change', this.#onConfigChange)
@@ -375,6 +383,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
     this.#unsubscribePage?.()
     this.#unsubscribePage = undefined
     this.#visible = false
+    clearTimeout(this.#releaseTimer)
     this.#stopLoop()
     this.#releaseView()
   }
@@ -398,8 +407,14 @@ export class ImgAutoParallaxElement extends HTMLElement {
         this.#estimateToken += 1
         this.#estimatedKey = undefined
         this.#hasDepth = false
-        if (this.#active && this.#view)
+        if (this.#active && this.#view) {
           this.#setState('loading')
+        }
+        else if (this.state === 'error') {
+          // A new image deserves a new attempt.
+          delete this.dataset.state
+          this.#sync()
+        }
         break
       case 'src-depth':
       case 'model':
@@ -502,6 +517,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
     }
     if (this.disabled) {
       this.#stopLoop()
+      this.#releaseView()
       this.#pointer[0] = this.#pointer[1] = this.#target[0] = this.#target[1] = 0
       this.#engaged = false
       this.#writePointerVars()
@@ -520,6 +536,9 @@ export class ImgAutoParallaxElement extends HTMLElement {
       }
       return
     }
+    // An image that failed stays plain until its source changes or `refresh()`.
+    if (this.state === 'error')
+      return
     this.#starting ??= this.#start().finally(() => {
       this.#starting = undefined
     })
@@ -547,6 +566,10 @@ export class ImgAutoParallaxElement extends HTMLElement {
     }
     if (lifecycle !== this.#lifecycle || !this.isConnected)
       return
+    if (!this.#visible || this.disabled) {
+      this.#setState('static')
+      return
+    }
     try {
       this.#view = {
         gpu,
@@ -563,10 +586,6 @@ export class ImgAutoParallaxElement extends HTMLElement {
       return
     }
     this.#measure()
-    if (this.disabled) {
-      this.#setState('static')
-      return
-    }
     await this.#estimate()
   }
 
@@ -681,6 +700,17 @@ export class ImgAutoParallaxElement extends HTMLElement {
       this.#setState('ready')
       this.#requestRedraw()
     }
+  }
+
+  /** Out of view for a while: free the GPU resources; they are rebuilt on the way back. */
+  #hibernate(): void {
+    if (this.#visible || !this.#view)
+      return
+    this.#stopLoop()
+    this.#estimateToken += 1
+    this.#releaseView()
+    if (this.state === 'loading' || this.state === 'ready')
+      this.#setState('static')
   }
 
   #releaseView(): void {
