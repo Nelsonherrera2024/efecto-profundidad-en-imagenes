@@ -8,7 +8,7 @@ import { gyroAvailable, needsGyroPermission, prefersGyro, requestGyroPermission,
 import { subscribePagePointer } from './page-pointer'
 import { createParallaxPipeline } from './pipeline'
 import { readPrecompiled } from './preprocess'
-import { configEvents, getDefaultModel, getModelSession, getRenderGpu, hasWebGpu } from './runtime'
+import { configEvents, getDefaultModel, getModelSession, getRenderGpu, hasWebGpu, warnWebGpuUnavailable } from './runtime'
 import { clamp1, dimensionToCss, easeFactor, parseEnum, parseNumber } from './utils'
 
 /**
@@ -512,6 +512,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
     if (!this.isConnected)
       return
     if (!hasWebGpu()) {
+      warnWebGpuUnavailable()
       this.#setState('unsupported', new Error('WebGPU is not available.'))
       return
     }
@@ -581,6 +582,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
       }
     }
     catch (error) {
+      warnWebGpuUnavailable(error)
       this.#releaseView()
       this.#setState('unsupported', error)
       return

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { code } from './code'
 import CodeBlock from './components/CodeBlock.vue'
 import DepthEffect from './components/DepthEffect.vue'
+import GyroBanner from './components/GyroBanner.vue'
 import Playground from './components/Playground.vue'
 import Zoom from './components/Zoom.vue'
 import { depthFor, pageProps } from './composables/settings'
@@ -150,6 +151,7 @@ const heroPaused = ref(false)
 const heroInView = ref(true)
 const heroFigure = ref<HTMLElement>()
 let heroObserver: IntersectionObserver | undefined
+const gyroCode = code('gyro')
 const heroTag = computed(() => code('hero', { src: `/${heroImages[heroIndex.value]!.name}` }))
 /** The frame follows the current photo's aspect ratio. */
 const heroRatio = computed(() => {
@@ -269,6 +271,7 @@ const stylingCode = code('styling')
       </div>
 
       <figure ref="heroFigure" class="hero-figure m-0 mx-auto" :style="{ '--hero-ratio': heroRatio }" @pointerenter="heroPaused = true" @pointerleave="heroPaused = false">
+        <GyroBanner />
         <div class="panel">
           <CodeBlock bare class="border-b border-[var(--line)]" :code="heroTag" />
           <!-- photos cross-fading in a loop; each estimates nothing (precompiled maps) -->
@@ -492,6 +495,30 @@ const stylingCode = code('styling')
         Every <code>&lt;img&gt;</code> attribute is forwarded (<code>src</code>, <code>srcset</code>, <code>sizes</code>, <code>alt</code>, <code>width</code>,
         <code>height</code>, <code>loading</code>, <code>decoding</code>, <code>crossorigin</code>, <code>referrerpolicy</code>, <code>fetchpriority</code>), and <code>object-fit</code> works too.
       </p>
+
+      <div class="panel mb-4">
+        <div class="panel-head">
+          <span class="text-[var(--text)]">requirements</span>
+        </div>
+        <div class="px-3 py-3 gap-1 grid md:gap-4 md:grid-cols-[150px_minmax(0,1fr)]">
+          <span class="text-[13px] text-[var(--strong)] font-mono">https</span>
+          <span class="text-sm muted leading-relaxed">
+            WebGPU only exists in secure contexts: serve the page over <code>https://</code> (or <code>localhost</code> in development).
+            On plain <code>http://</code>, or without WebGPU, every image stays a plain <code>&lt;img&gt;</code>.
+          </span>
+        </div>
+        <div class="px-3 py-3 border-t border-[var(--line-faint)] gap-1 grid md:gap-4 md:grid-cols-[150px_minmax(0,1fr)]">
+          <span class="text-[13px] text-[var(--strong)] font-mono">gyro permission</span>
+          <div class="gap-3 grid">
+            <span class="text-sm muted leading-relaxed">
+              Some devices ask before sharing motion: iOS Safari needs a permission request from a user gesture, and motion events also require HTTPS.
+              Until it is granted, tilt does nothing and <code>auto</code> images stay still. A tap on an image asks automatically; or ask yourself with
+              <code>getGyroPermission()</code> (<code>'prompt' | 'granted' | 'denied' | 'not-required' | 'unavailable'</code>) and <code>requestGyroPermission()</code>, as the banner on this page does.
+            </span>
+            <CodeBlock filename="gyro.ts" line-numbers :code="gyroCode" />
+          </div>
+        </div>
+      </div>
 
       <div class="panel">
         <div class="panel-head">

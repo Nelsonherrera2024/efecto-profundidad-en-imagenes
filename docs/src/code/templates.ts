@@ -142,6 +142,20 @@ img-auto-parallax[data-active] {
   rotate: y calc(var(--img-auto-parallax-x) * 4deg);
 }` }
 
+templates.gyro = {
+  lang: 'ts',
+  code: `import { getGyroPermission, requestGyroPermission } from 'img-auto-parallax'
+
+// 'prompt' on iOS Safari: ask from a tap, or iOS refuses
+if (getGyroPermission() === 'prompt') {
+  button.onclick = async () => {
+    const result = await requestGyroPermission() // 'granted' | 'denied'
+    if (result === 'granted')
+      button.remove() // images follow the tilt from now on
+  }
+}`,
+}
+
 templates.hero = { lang: 'html', code: '<img-auto-parallax src="SLOT_src" />' }
 
 templates['lock-screen'] = {

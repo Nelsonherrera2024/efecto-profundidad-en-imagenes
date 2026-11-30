@@ -56,6 +56,25 @@ export function getDefaultModel(): DepthModelOption {
   return config.model
 }
 
+let warnedWebGpu = false
+
+/**
+ * Report, once per page, that WebGPU could not start and images stay plain.
+ * Later failures (more elements, more models) stay quiet.
+ */
+export function warnWebGpuUnavailable(reason?: unknown): void {
+  if (warnedWebGpu)
+    return
+  warnedWebGpu = true
+  const insecure = typeof isSecureContext !== 'undefined' && !isSecureContext
+  const hint = insecure
+    ? ' WebGPU needs a secure context: serve the page over https:// (or localhost).'
+    : ''
+  console.warn(`[img-auto-parallax] WebGPU could not start, so images stay plain.${hint}`, ...(reason === undefined
+    ? []
+    : [reason]))
+}
+
 /** Synchronous check: does this browser expose WebGPU at all? */
 export function hasWebGpu(): boolean {
   return typeof navigator !== 'undefined' && 'gpu' in navigator && !!navigator.gpu
@@ -102,11 +121,19 @@ let queue: Promise<unknown> = Promise.resolve()
 
 function getCore(): Promise<Core> {
   core ??= (async () => {
-    if (!hasWebGpu())
+    if (!hasWebGpu()) {
+      warnWebGpuUnavailable()
       throw new Error('WebGPU is not available.')
-    const adapter = await navigator.gpu.requestAdapter()
-    if (!adapter)
-      throw new Error('No WebGPU adapter is available.')
+    }
+    const adapter = await navigator.gpu.requestAdapter().catch((error: unknown) => {
+      warnWebGpuUnavailable(error)
+      throw error
+    })
+    if (!adapter) {
+      const error = new Error('No WebGPU adapter is available.')
+      warnWebGpuUnavailable(error)
+      throw error
+    }
     const ort = await loadOrt(adapter, config.wasmPaths)
     return {
       ort,
@@ -199,7 +226,8 @@ export async function getRenderGpu(): Promise<Gpu> {
     const { init } = await import('vgpu')
     return init()
   })()
-  standaloneGpu.catch(() => {
+  standaloneGpu.catch((error: unknown) => {
+    warnWebGpuUnavailable(error)
     standaloneGpu = undefined
   })
   return standaloneGpu

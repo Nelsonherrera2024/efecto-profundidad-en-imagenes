@@ -18,6 +18,11 @@ import 'img-auto-parallax/define'
 
 Powered by [vgpu](https://vgpu.sh) by Vercel.
 
+## Requirements
+
+- **HTTPS**: WebGPU (and motion events) only exist in secure contexts. Serve over `https://`, or `localhost` in development; otherwise images stay plain.
+- **Gyro permission**: iOS Safari asks before sharing device motion, and only from a user gesture. A tap on an image asks automatically; to ask yourself, use `getGyroPermission()` and `requestGyroPermission()` from a click handler.
+
 ## Development
 
 ```sh

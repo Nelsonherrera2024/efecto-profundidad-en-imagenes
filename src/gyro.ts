@@ -30,27 +30,68 @@ export function prefersGyro(): boolean {
   )
 }
 
+const permissionListeners = new Set<(permission: GyroPermission) => void>()
+
+function setPermission(next: typeof permission): void {
+  if (permission === next)
+    return
+  permission = next
+  const current = getGyroPermission()
+  for (const listener of permissionListeners)
+    listener(current)
+}
+
+/** Called when `getGyroPermission()` changes, e.g. after a grant or once readings arrive. */
+export function onGyroPermissionChange(listener: (permission: GyroPermission) => void): () => void {
+  permissionListeners.add(listener)
+  return () => permissionListeners.delete(listener)
+}
+
 /** iOS needs a user gesture before orientation events are delivered. */
 export function needsGyroPermission(): boolean {
   const ctor = window.DeviceOrientationEvent as OrientationCtor | undefined
   return permission === 'unknown' && typeof ctor?.requestPermission === 'function'
 }
 
-/** Call from a user gesture (tap) to unlock orientation on iOS. */
-export async function requestGyroPermission(): Promise<void> {
+/**
+ * Gyro access on this device:
+ * - `unavailable`: no orientation events (most desktops)
+ * - `prompt`: the browser asks first (iOS Safari); call `requestGyroPermission()` from a tap
+ * - `granted` / `denied`: the answer, for this page load
+ * - `not-required`: events flow without asking (Android, most others)
+ */
+export type GyroPermission = 'unavailable' | 'prompt' | 'granted' | 'denied' | 'not-required'
+
+export function getGyroPermission(): GyroPermission {
+  if (!gyroAvailable())
+    return 'unavailable'
   const ctor = window.DeviceOrientationEvent as OrientationCtor | undefined
   if (typeof ctor?.requestPermission !== 'function')
-    return
+    return 'not-required'
+  return permission === 'unknown'
+    ? 'prompt'
+    : permission
+}
+
+/**
+ * Ask for gyro access. Must run inside a user gesture (a tap or click handler),
+ * or iOS rejects it. Elements start following the tilt as soon as it is granted.
+ */
+export async function requestGyroPermission(): Promise<GyroPermission> {
+  const ctor = window.DeviceOrientationEvent as OrientationCtor | undefined
+  if (typeof ctor?.requestPermission !== 'function')
+    return getGyroPermission()
   try {
-    permission = (await ctor.requestPermission()) === 'granted'
+    setPermission((await ctor.requestPermission()) === 'granted'
       ? 'granted'
-      : 'denied'
+      : 'denied')
   }
   catch {
-    permission = 'denied'
+    setPermission('denied')
   }
   if (permission === 'granted')
     ensureListening()
+  return getGyroPermission()
 }
 
 function screenAngle(): number {
@@ -61,6 +102,10 @@ function screenAngle(): number {
 function onOrientation(event: DeviceOrientationEvent): void {
   if (event.beta === null || event.gamma === null)
     return
+  // Real readings mean access is already allowed (Chrome exposes
+  // `requestPermission` too, but never gates the events behind it).
+  if (permission === 'unknown')
+    setPermission('granted')
   // Map device axes to screen axes for the current rotation.
   let x = event.gamma
   let y = event.beta
@@ -84,8 +129,8 @@ function onOrientation(event: DeviceOrientationEvent): void {
 function ensureListening(): void {
   if (listening || listeners.size === 0 || permission === 'denied')
     return
-  if (needsGyroPermission())
-    return
+  // Listen even before any prompt: where no permission is needed, readings
+  // simply arrive; on iOS nothing comes until `requestGyroPermission()` succeeds.
   listening = true
   window.addEventListener('deviceorientation', onOrientation)
 }

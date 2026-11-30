@@ -2,6 +2,8 @@ import { ImgAutoParallaxElement } from './element'
 
 export { DEFAULTS, ImgAutoParallaxElement } from './element'
 export type { ParallaxIdle, ParallaxLayer, ParallaxState, ParallaxTrigger, ParallaxView } from './element'
+export { getGyroPermission, onGyroPermissionChange, prefersGyro, requestGyroPermission } from './gyro'
+export type { GyroPermission } from './gyro'
 export { DEFAULT_MODEL, listModels, MODEL_PRESETS, registerModel } from './models'
 export type { DepthModelOption, DepthModelPreset, DepthModelSpec } from './models'
 export { configure, hasWebGpu, isSupported, preload } from './runtime'
