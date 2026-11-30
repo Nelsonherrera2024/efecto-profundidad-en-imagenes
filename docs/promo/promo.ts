@@ -15,7 +15,7 @@ const SIZE = mode === 'video'
   ? [1920, 1080]
   : [1200, 630]
 /** Length of the video, in seconds. */
-const DURATION = 13
+const DURATION = 23
 
 const stage = document.getElementById('stage')!
 stage.style.width = `${SIZE[0]}px`
@@ -39,7 +39,7 @@ function parallax(photo: Photo, attrs: Record<string, string> = {}): ImgAutoPara
     'trigger': 'manual',
     'smoothing': '0',
     'strength': mode === 'video'
-      ? '0.04'
+      ? '0.03'
       : '0.045',
     ...attrs,
   }
@@ -55,6 +55,11 @@ const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
 const smooth = (v: number): number => v * v * (3 - 2 * v)
 /** 0 → 1 over [start, start + duration], eased. */
 const ramp = (t: number, start: number, duration: number): number => smooth(clamp01((t - start) / duration))
+/** Like `ramp`, with a gentler start and finish (smootherstep). */
+function glide(t: number, start: number, duration: number): number {
+  const v = clamp01((t - start) / duration)
+  return v * v * v * (v * (6 * v - 15) + 10)
+}
 /** Visible between `start` and `end`, with `fade`-second cross-fades. */
 function window_(t: number, start: number, end: number, fade = 0.4): number {
   return Math.min(ramp(t, start, fade), 1 - ramp(t, end - fade, fade))
@@ -68,7 +73,7 @@ function reveal(node: HTMLElement, amount: number, rise = 18): void {
 /** A slow figure-eight, phase in seconds, so every image moves on its own path. */
 function sway(t: number, phase = 0, amount = 1): [number, number] {
   const a = (t + phase) * Math.PI * 2
-  return [Math.sin(a / 3.4) * 0.9 * amount, Math.sin(a / 2.3) * 0.5 * amount]
+  return [Math.sin(a / 6.8) * 0.75 * amount, Math.sin(a / 4.8) * 0.3 * amount]
 }
 
 // ---- the card (the video's last scene) -------------------------------------------------
@@ -144,14 +149,54 @@ if (mode === 'og') {
 else {
   stage.style.setProperty('--u', '1.6px')
 
-  // 1. One photo, full bleed: "Any photo, with depth."
-  const s1 = el('div', 'scene')
-  const s1Image = parallax(photos['tokyo-street'])
-  const s1Caption = el('div', 'caption')
+  // Scene start times, in seconds; each cross-fades into the next over 0.4 s.
+  /** When the tag finishes typing and the photo comes alive. */
+  const LIVE = 2.9
+  const S2 = 7.8
+  const S3 = 13.0
+  const S4 = 17.8
+
+  // 1. A plain <img> becomes <img-auto-parallax>, and a cursor steers it:
+  //    "Any photo, with depth."
+  const s1 = el('div', 'scene intro')
+  const s1Panel = el('div', 'panel intro-panel')
+  const s1Head = el('div', 'panel-head')
+  const s1Tag = el('span')
+  const s1Status = el('span', 'intro-status')
+  s1Head.append(s1Tag, s1Status)
+  const s1Frame = el('div', 'intro-frame')
+  const s1Image = parallax(photos['tokyo-street'], { defocus: '0' })
+  const cursor = el('div', 'cursor', '<svg viewBox="0 0 24 24" width="56" height="56"><path d="M5 2.5 L5 19.5 L9.6 15.3 L12.6 22 L15.6 20.7 L12.7 14.2 L19 14.2 Z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>')
+  s1Frame.append(s1Image, cursor)
+  s1Panel.append(s1Head, s1Frame)
+  const s1Caption = el('div', 'intro-caption')
   const s1a = el('span', 'big', 'Any photo,')
   const s1b = el('span', 'big', 'with depth.')
   s1Caption.append(s1a, s1b)
-  s1.append(s1Image, el('div', 'shade'), s1Caption)
+  s1.append(s1Caption, s1Panel)
+
+  /** "img" types into "img-auto-parallax" over [start, start + duration]. */
+  const SUFFIX = '-auto-parallax'
+  function tagAt(t: number, start: number, duration: number): void {
+    const typed = Math.round(clamp01((t - start) / duration) * SUFFIX.length)
+    const typing = t >= start - 0.3 && t < start + duration + 0.3
+    const caret = typing && Math.floor(t * 4) % 2 === 0
+      ? '<span class="caret"></span>'
+      : ''
+    s1Tag.innerHTML = `&lt;<span class="tag">img${SUFFIX.slice(0, typed)}${caret}</span> <span class="attr">src</span>=<span class="value">"${photos['tokyo-street'].name}"</span>&gt;`
+    const live = typed === SUFFIX.length
+    s1Status.innerHTML = live
+      ? '<span class="dot live"></span>live'
+      : '<span class="dot"></span>plain image'
+  }
+
+  /** Where the cursor is over the photo (0..1), entering from the lower right. */
+  function cursorAt(t: number): [number, number] {
+    const k = (t - LIVE) * Math.PI * 2
+    const path: [number, number] = [0.5 + 0.3 * Math.sin(k / 6), 0.52 + 0.2 * Math.sin(k / 4.4 + 0.5)]
+    const enter = glide(t, LIVE, 1.8)
+    return [1.08 + (path[0] - 1.08) * enter, 1.1 + (path[1] - 1.1) * enter]
+  }
 
   // 2. The depth map wipes in over the photo.
   const s2 = el('div', 'scene')
@@ -172,7 +217,7 @@ else {
   // 3. Three photos, each on its own path: "A drop-in <img> for the web."
   const s3 = el('div', 'scene')
   const grid = el('div', 'grid')
-  const s3Images = [photos.hilltop, photos.canyon, photos['arch-window']].map((photo) => {
+  const s3Images = [photos.umbrellas, photos['lantern-alley'], photos['arch-window']].map((photo) => {
     const tile = el('div', 'tile')
     const image = parallax(photo)
     tile.append(image)
@@ -187,20 +232,31 @@ else {
 
   // 4. The card.
   const s4 = el('div', 'scene')
-  const s4Card = card(photos['stockholm-metro'])
+  const s4Card = card(photos['living-room'])
   s4.append(s4Card.root)
   const s4Parts = [...s4Card.root.firstElementChild!.children] as HTMLElement[]
 
   stage.append(s1, s2, s3, s4)
 
   render = (t) => {
-    s1.style.opacity = String(window_(t, -1, 4.2))
-    s1Image.setPointer(...sway(t, 0, ramp(t, 0.2, 1.2)))
-    reveal(s1a, ramp(t, 0.5, 0.6))
-    reveal(s1b, ramp(t, 1.3, 0.6))
+    s1.style.opacity = String(window_(t, -1, S2 + 0.4))
+    reveal(s1a, ramp(t, 0.4, 0.6))
+    reveal(s1b, ramp(t, 1.0, 0.6))
+    tagAt(t, 1.8, 0.9)
+    const [u, v] = cursorAt(t)
+    cursor.style.left = `${u * 100}%`
+    cursor.style.top = `${v * 100}%`
+    cursor.style.opacity = String(ramp(t, LIVE, 0.5))
+    // Until the tag is live it is a plain image: still and sharp. Then motion and
+    // focus ease in together while the cursor arrives.
+    const live = glide(t, LIVE, 1.7)
+    const cu = clamp01(u)
+    const cv = clamp01(v)
+    s1Image.setAttribute('defocus', (0.3 * live).toFixed(3))
+    s1Image.setPointer((cu * 2 - 1) * live, (cv * 2 - 1) * live)
 
-    s2.style.opacity = String(window_(t, 3.8, 7.4))
-    const wipe = 1 - 0.5 * ramp(t, 4.4, 1.6)
+    s2.style.opacity = String(window_(t, S2, S3 + 0.4))
+    const wipe = 1 - 0.5 * ramp(t, S2 + 0.6, 2.2)
     s2DepthLayer.style.clipPath = `inset(0 ${(1 - wipe) * 100}% 0 0)`
     s2Divider.style.left = `calc(${wipe * 100}% - 1px)`
     s2Divider.style.opacity = String(wipe < 0.999
@@ -209,17 +265,17 @@ else {
     // The depth layer starts covering everything, then slides back to reveal the photo.
     for (const image of [s2Image, s2Depth])
       image.setPointer(...sway(t, 1.1, 0.9))
-    reveal(s2a, ramp(t, 4.5, 0.6))
-    reveal(s2b, ramp(t, 5.1, 0.6))
+    reveal(s2a, ramp(t, S2 + 0.7, 0.6))
+    reveal(s2b, ramp(t, S2 + 1.3, 0.6))
 
-    s3.style.opacity = String(window_(t, 7.0, 10.2))
+    s3.style.opacity = String(window_(t, S3, S4 + 0.4))
     s3Images.forEach((image, index) => image.setPointer(...sway(t, index * 1.3 + 0.4, 0.95)))
-    reveal(s3a, ramp(t, 7.4, 0.6))
-    reveal(s3b, ramp(t, 7.9, 0.6))
+    reveal(s3a, ramp(t, S3 + 0.4, 0.6))
+    reveal(s3b, ramp(t, S3 + 0.9, 0.6))
 
-    s4.style.opacity = String(window_(t, 9.8, DURATION + 1))
+    s4.style.opacity = String(window_(t, S4, DURATION + 1))
     s4Card.image.setPointer(...sway(t, 2.2, 0.9))
-    s4Parts.forEach((part, index) => reveal(part, ramp(t, 10.1 + index * 0.22, 0.6), 24))
+    s4Parts.forEach((part, index) => reveal(part, ramp(t, S4 + 0.3 + index * 0.22, 0.6), 24))
   }
 }
 

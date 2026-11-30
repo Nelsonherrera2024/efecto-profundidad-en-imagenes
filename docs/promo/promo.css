@@ -237,6 +237,74 @@ img-auto-parallax {
   color: var(--text);
 }
 
+/* ---- video: the opening scene, a framed photo beside its line ---- */
+
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1040px;
+  gap: 64px;
+  align-items: center;
+  padding: 0 112px;
+}
+
+.intro-caption .big {
+  display: block;
+  font: 400 132px / 1 var(--serif);
+  letter-spacing: -0.01em;
+  color: #fff;
+}
+
+.intro-panel {
+  border-radius: 14px;
+  box-shadow: 0 40px 120px -40px rgb(0 0 0 / 0.9);
+}
+
+.intro-panel .panel-head {
+  justify-content: space-between;
+}
+
+.intro-frame {
+  position: relative;
+  height: 640px;
+  overflow: hidden;
+}
+
+.intro-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.intro-status .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--faint);
+}
+
+.intro-status .dot.live {
+  background: #00ca52;
+  box-shadow: 0 0 14px #00ca52;
+}
+
+.caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--strong);
+}
+
+/* The cursor's tip sits on its position. */
+.cursor {
+  position: absolute;
+  margin: -4px 0 0 -9px;
+  filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.45));
+  pointer-events: none;
+}
+
 /* ---- video captions ---- */
 
 .caption {
