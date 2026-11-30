@@ -1,10 +1,11 @@
 import type { DepthModelSpec } from './models'
+import { rgbaToNearness } from './depth-map'
 
 const IMAGENET_MEAN = [0.485, 0.456, 0.406] as const
 const IMAGENET_STD = [0.229, 0.224, 0.225] as const
 
 /** Longest side of the colour image kept on the GPU for display. */
-const MAX_COLOUR_SIDE = 2048
+export const MAX_COLOUR_SIDE = 2048
 
 /**
  * Model input size for a source image. Follows the image's aspect ratio with
@@ -131,5 +132,38 @@ export function createPreprocessor() {
       rgba,
       colourSize,
     }
+  }
+}
+
+export interface PrecompiledFrame {
+  /** Nearness, 0..1, read from a precompiled depth map. */
+  nearness: Float32Array
+  depthSize: [number, number]
+  rgba: Uint8ClampedArray
+  colourSize: [number, number]
+}
+
+let precompiledScratch: { display: Scratch, depth: Scratch } | undefined
+
+/** Colour at display size plus a decoded depth map (red channel, near = bright). */
+export function readPrecompiled(source: CanvasImageSource, depthMap: CanvasImageSource): PrecompiledFrame {
+  precompiledScratch ??= {
+    display: createScratch(),
+    depth: createScratch(),
+  }
+  const [width, height] = sourceSize(source)
+  if (!width || !height)
+    throw new Error('[img-auto-parallax] source has no intrinsic size.')
+  const colourSize = fitWithin(width, height, MAX_COLOUR_SIDE)
+  const rgba = drawScaled(precompiledScratch.display, source, colourSize[0], colourSize[1])
+  const [dw, dh] = sourceSize(depthMap)
+  if (!dw || !dh)
+    throw new Error('[img-auto-parallax] depth map has no intrinsic size.')
+  const depthRgba = drawScaled(precompiledScratch.depth, depthMap, dw, dh)
+  return {
+    nearness: rgbaToNearness(depthRgba, dw * dh),
+    depthSize: [dw, dh],
+    rgba,
+    colourSize,
   }
 }

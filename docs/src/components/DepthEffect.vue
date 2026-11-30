@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import type { ImgAutoParallaxElement } from 'img-auto-parallax'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { parallaxProps } from '../composables/settings'
+import { code } from '../code'
+import { depthFor, pageProps } from '../composables/settings'
+import { photos } from '../gallery'
 import CodeBlock from './CodeBlock.vue'
 import RangeControl from './controls/RangeControl.vue'
 
 // A lock screen whose clock sits between the photo and its own foreground:
 // two copies of one image, the top one drawing only what is nearer than `cutoff`.
 
-const cutoff = ref(0.62)
+/** A fern frond in sunlight: the near leaves reach over the clock. */
+const photo = photos.fern
+
+const cutoff = ref(0.55)
 
 const background = ref<ImgAutoParallaxElement>()
 const foreground = ref<ImgAutoParallaxElement>()
@@ -27,12 +32,8 @@ function release(): void {
 }
 
 // Both layers move as one plate (\`flat\` + \`foreground\` share a plane), like an
-// iPhone wallpaper, so nothing behind the subject is ever revealed. Motion stays subtle.
-const layerProps = computed(() => ({
-  ...parallaxProps.value,
-  trigger: 'manual',
-  strength: Math.min(parallaxProps.value.strength, 0.04),
-}))
+// iPhone wallpaper, so nothing behind the subject is ever revealed.
+const layerProps = { ...pageProps, trigger: 'manual' } as const
 
 // ---- a live clock -----------------------------------------------------------------
 
@@ -43,28 +44,7 @@ onBeforeUnmount(() => clearInterval(timer))
 const time = computed(() => now.value.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: false }))
 const date = computed(() => now.value.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }))
 
-const code = computed(() => `<div class="lock-screen">
-  <img-auto-parallax src="/giraffe.jpg"
-    layer="flat" cutoff="${cutoff.value}" trigger="manual" />
-  <time class="clock">${time.value}</time>
-  <img-auto-parallax src="/giraffe.jpg"
-    layer="foreground" cutoff="${cutoff.value}" trigger="manual" />
-</div>
-
-<script type="module">
-  import 'img-auto-parallax/define'
-
-  const screen = document.querySelector('.lock-screen')
-  const layers = screen.querySelectorAll('img-auto-parallax')
-  // one pointer drives both layers
-  screen.onpointermove = (e) => {
-    const r = screen.getBoundingClientRect()
-    const x = ((e.clientX - r.left) / r.width) * 2 - 1
-    const y = ((e.clientY - r.top) / r.height) * 2 - 1
-    layers.forEach(layer => layer.setPointer(x, y))
-  }
-  screen.onpointerleave = () => layers.forEach(l => l.setPointer(null))
-    </scr` + `ipt>`)
+const snippet = computed(() => code('lock-screen', { cutoff: cutoff.value, time: time.value }))
 </script>
 
 <template>
@@ -78,8 +58,9 @@ const code = computed(() => `<div class="lock-screen">
             v-bind="layerProps"
             layer="flat"
             :cutoff="cutoff"
-            src="/images/giraffe.jpg"
-            alt="A giraffe against a cloudy sky"
+            :src="photo.src"
+            :src-depth="depthFor(photo.src)"
+            :alt="photo.alt"
             class="layer"
           />
           <time class="clock" aria-hidden="true">{{ time }}</time>
@@ -88,7 +69,8 @@ const code = computed(() => `<div class="lock-screen">
             v-bind="layerProps"
             layer="foreground"
             :cutoff="cutoff"
-            src="/images/giraffe.jpg"
+            :src="photo.src"
+            :src-depth="depthFor(photo.src)"
             alt=""
             aria-hidden="true"
             class="layer"
@@ -126,7 +108,7 @@ const code = computed(() => `<div class="lock-screen">
         <li><span class="label label-strong mr-2">02</span>Your content, here the clock, stacked on top.</li>
         <li><span class="label label-strong mr-2">03</span>The same photo again with <code>layer="foreground"</code>: only what is nearer than <code>cutoff</code> is drawn, in lockstep with the plate, so the subject overlaps the clock.</li>
       </ol>
-      <CodeBlock filename="lock-screen.html" lang="html" line-numbers :code="code" />
+      <CodeBlock filename="lock-screen.html" line-numbers :code="snippet" />
     </div>
   </div>
 </template>

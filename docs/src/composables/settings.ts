@@ -1,6 +1,6 @@
 import type { DepthModelPreset, ParallaxIdle, ParallaxTrigger } from 'img-auto-parallax'
-import { DEFAULT_MODEL, DEFAULTS, MODEL_PRESETS, preload } from 'img-auto-parallax'
-import { computed, reactive, watch } from 'vue'
+import { DEFAULT_MODEL, DEFAULTS, MODEL_PRESETS } from 'img-auto-parallax'
+import { computed, reactive } from 'vue'
 
 export interface Settings {
   model: DepthModelPreset
@@ -15,6 +15,8 @@ export interface Settings {
   disabled: boolean
   defocus: number
   refocus: boolean
+  /** Playground only: use its build-time depth map instead of running a model. */
+  precompiled: boolean
 }
 
 /** The library's own defaults: snippets only list what differs. */
@@ -31,19 +33,34 @@ const LIBRARY_DEFAULTS: Readonly<Settings> = {
   disabled: false,
   defocus: DEFAULTS.defocus,
   refocus: false,
+  precompiled: false,
 }
 
-/** What this page starts with, and resets to: every image drifts gently. */
-const PAGE_DEFAULTS: Readonly<Settings> = { ...LIBRARY_DEFAULTS, idle: 'sway' }
+/** What the playground starts with, and resets to: it drifts gently. */
+const PLAYGROUND_DEFAULTS: Readonly<Settings> = { ...LIBRARY_DEFAULTS, idle: 'sway' }
 
-/** One set of settings, bound to every <img-auto-parallax> on the page. */
-export const settings = reactive<Settings>({ ...PAGE_DEFAULTS })
+/** The playground's settings, bound to its own <img-auto-parallax> only. */
+export const settings = reactive<Settings>({ ...PLAYGROUND_DEFAULTS })
 
 export function resetSettings(): void {
-  Object.assign(settings, PAGE_DEFAULTS)
+  Object.assign(settings, PLAYGROUND_DEFAULTS)
 }
 
-/** Properties for `<img-auto-parallax v-bind="parallaxProps">`. */
+/** Every other image on the page: library defaults, drifting gently. Spread and override per instance. */
+export const pageProps = { idle: 'sway' } as const
+
+/**
+ * The build-time depth map for a bundled image (`sheep.jpg` → `sheep.depth.png`).
+ * Every image on the page uses one, except the playground, which follows its
+ * toggle. Uploads have none, so they fall back to the model.
+ */
+export function depthFor(src: string): string | undefined {
+  if (!src.startsWith('/images/'))
+    return undefined
+  return src.replace(/\.(?:jpe?g|png)$/i, '.depth.png')
+}
+
+/** The playground's properties, for `<img-auto-parallax v-bind="parallaxProps">`. */
 export const parallaxProps = computed(() => ({
   model: settings.model,
   view: settings.depthView ? 'depth' : 'image',
@@ -125,6 +142,8 @@ export const activeDownload = computed(() => {
 })
 
 // Clear progress once a model is ready (the last chunk does not always land on `total`).
-watch(() => settings.model, (model) => {
-  void preload(model).catch(() => undefined).finally(() => downloads.clear())
-}, { immediate: true })
+
+/** Forget finished downloads (the last chunk does not always land on `total`). */
+export function clearDownloads(): void {
+  downloads.clear()
+}

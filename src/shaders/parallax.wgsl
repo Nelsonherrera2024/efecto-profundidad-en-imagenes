@@ -25,6 +25,10 @@ struct Uniforms {
 @group(0) @binding(3) var<storage, read> focus_state: array<f32>;
 
 const MAX_STEPS: i32 = 64;
+/** Half-width, in taps, of the background fill for revealed pixels. */
+const HOLE_TAPS: i32 = 4;
+/** Nearness jump between two march steps that marks an occlusion edge. */
+const DISOCCLUSION_JUMP: f32 = 0.12;
 /** Blur radius at blur = 1 and the farthest defocus, in image heights. */
 const MAX_BLUR: f32 = 0.014;
 const BLUR_TAPS: i32 = 16;
@@ -67,35 +71,89 @@ fn colour_sample(uv: vec2f) -> vec3f {
   return mix(top, bottom, f.y);
 }
 
+struct March {
+  s: vec2f,
+  /** 1 when the pixel was hidden in the photo (filled from the background). */
+  hole: f32,
+  /** Background nearness at the hole's edge. */
+  background: f32,
+};
+
+fn hit(s: vec2f) -> March {
+  return March(s, 0.0, 0.0);
+}
+
 // A surface point s with nearness n appears at u = s + o * (n - focus).
-// March layers from near to far and return the first s whose surface is at or
+// March layers from near to far and take the first s whose surface is at or
 // above the layer, so near content correctly covers what is behind it.
-fn parallax_uv(u: vec2f, o: vec2f) -> vec2f {
+fn parallax_uv(u: vec2f, o: vec2f) -> March {
   let shift_px = length(o * uniforms.depth_size);
   if (shift_px < 0.01) {
-    return u;
+    return hit(u);
   }
   let steps = clamp(i32(ceil(shift_px * 2.0)), 4, MAX_STEPS);
 
   var prev_s = u - o * (1.0 - uniforms.focus);
-  var prev_diff = nearness_sample(prev_s) - 1.0;
+  var prev_n = nearness_sample(prev_s);
+  var prev_diff = prev_n - 1.0;
   if (prev_diff >= 0.0) {
-    return prev_s;
+    return hit(prev_s);
   }
   var s = prev_s;
   for (var i = 1; i <= steps; i = i + 1) {
     let h = 1.0 - f32(i) / f32(steps);
     s = u - o * (h - uniforms.focus);
-    let diff = nearness_sample(s) - h;
+    let n = nearness_sample(s);
+    let diff = n - h;
     if (diff >= 0.0) {
+      // Stepping from far onto a much nearer surface means this pixel was hidden
+      // behind that surface in the photo: there is no real colour for it. Fill it
+      // from the background beside the edge (see `hole_colour`) instead of
+      // stretching the subject's edge across it. Depth edges are sharp enough
+      // for this because the map is upsampled against the photo and sharpened.
+      if (n - prev_n > DISOCCLUSION_JUMP) {
+        // Two texels further into the background, past the edge's mixed pixels.
+        let away = (prev_s - s) * uniforms.depth_size;
+        let len = max(length(away), 1e-4);
+        return March(prev_s + away / len * 2.0 / uniforms.depth_size, 1.0, prev_n);
+      }
       // Interpolate between the last miss and this hit for a smooth surface.
       let t = prev_diff / (prev_diff - diff);
-      return mix(prev_s, s, t);
+      return hit(mix(prev_s, s, t));
     }
     prev_s = s;
+    prev_n = n;
     prev_diff = diff;
   }
-  return s;
+  return hit(s);
+}
+
+// Revealed background: average a short run of background-depth samples across
+// the direction of motion, so the gap reads as a soft continuation of what is
+// behind instead of one edge pixel smeared into lines.
+fn hole_colour(m: March, o: vec2f) -> vec3f {
+  let dir = normalize(o * uniforms.depth_size + vec2f(1e-6, 0.0));
+  let across = vec2f(-dir.y, dir.x) / uniforms.depth_size;
+  let along = dir / uniforms.depth_size;
+  var sum = vec3f(0.0);
+  var weight = 0.0;
+  for (var k = -HOLE_TAPS; k <= HOLE_TAPS; k = k + 1) {
+    for (var j = 0; j < 3; j = j + 1) {
+      // Fan out across the motion, and a little deeper into the background.
+      // The march advances along `o`, so the background side is `-along`.
+      let p = m.s + across * f32(k) * 2.0 - along * f32(j) * 3.0;
+      let n = nearness_sample(p);
+      if (n <= m.background + 0.08) {
+        let w = 1.0 / (1.0 + abs(f32(k)) * 0.35);
+        sum += colour_sample(p) * w;
+        weight += w;
+      }
+    }
+  }
+  if (weight <= 0.0) {
+    return colour_sample(m.s);
+  }
+  return sum / weight;
 }
 
 // Depth of field: a golden-angle disk gather whose radius grows with the
@@ -179,11 +237,15 @@ fn fs_main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return flat_layer(u, o, aspect);
   }
 
-  let s = parallax_uv(u, o);
+  let m = parallax_uv(u, o);
+  let s = m.s;
   let n = nearness_sample(s);
   var rgb: vec3f;
   if (uniforms.view > 0.5) {
-    rgb = vec3f(0.04 + 0.92 * n);
+    rgb = vec3f(0.04 + 0.92 * select(n, m.background, m.hole > 0.5));
+  }
+  else if (m.hole > 0.5) {
+    rgb = hole_colour(m, o);
   }
   else if (uniforms.blur > 0.0) {
     rgb = defocused(s, n, aspect);

@@ -3,6 +3,8 @@ import Vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
 import { wgslVitePlugin } from 'vgpu/client'
 import { defineConfig } from 'vite'
+import { depthMaps } from '../src/vite'
+import { code } from './plugins/code'
 
 const src = (path: string): string => fileURLToPath(new URL(`../src/${path}`, import.meta.url))
 
@@ -17,7 +19,11 @@ export default defineConfig({
       },
     }),
     UnoCSS(),
+    // Highlights every snippet at build time; Shiki never reaches the client.
+    code(),
     wgslVitePlugin(),
+    // Precompile depth maps for the sample photos (cached; ~4 s per new image).
+    depthMaps({ include: 'public/images/*.jpg' }),
   ],
   resolve: {
     // Use the library source directly so edits hot-reload in the docs.

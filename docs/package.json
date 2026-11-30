@@ -12,12 +12,12 @@
     "@ui-sdk/core": "catalog:",
     "@ui-sdk/vue": "catalog:",
     "img-auto-parallax": "workspace:*",
-    "shiki": "catalog:",
     "vue": "catalog:"
   },
   "devDependencies": {
     "@iconify-json/ph": "catalog:",
     "@vitejs/plugin-vue": "catalog:",
+    "shiki": "catalog:",
     "unocss": "catalog:",
     "vite": "catalog:cli",
     "vue-tsc": "catalog:"

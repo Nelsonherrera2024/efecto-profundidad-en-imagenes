@@ -1,41 +1,13 @@
 <script setup lang="ts">
-import { hasWebGpu, isSupported } from 'img-auto-parallax'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { code } from './code'
 import CodeBlock from './components/CodeBlock.vue'
 import DepthEffect from './components/DepthEffect.vue'
 import Playground from './components/Playground.vue'
-import { parallaxProps, settings } from './composables/settings'
-import { gallery } from './gallery'
+import { depthFor, pageProps } from './composables/settings'
+import { gallery, photos } from './gallery'
 
 const GITHUB = 'https://github.com/antfu/img-auto-parallax'
-
-// ---- support status ------------------------------------------------------------------
-
-const support = ref<'checking' | 'ready' | 'unsupported' | 'no-webgpu'>(hasWebGpu()
-  ? 'checking'
-  : 'no-webgpu')
-if (hasWebGpu())
-  void isSupported().then(ok => (support.value = ok ? 'ready' : 'unsupported'))
-const supportLabel = computed(() => ({
-  'checking': 'loading model',
-  'ready': 'running on your gpu',
-  'unsupported': 'model unavailable · static',
-  'no-webgpu': 'no webgpu · plain <img>',
-})[support.value])
-
-// ---- manual trigger demo: steer every image from the scroll position -----------------
-
-function onScroll(): void {
-  if (settings.trigger !== 'manual')
-    return
-  for (const image of document.querySelectorAll('img-auto-parallax')) {
-    const rect = image.getBoundingClientRect()
-    const progress = (rect.top + rect.height / 2) / innerHeight
-    image.setPointer(0, Math.max(-1, Math.min(1, (progress - 0.5) * 2)))
-  }
-}
-onMounted(() => addEventListener('scroll', onScroll, { passive: true }))
-onBeforeUnmount(() => removeEventListener('scroll', onScroll))
 
 // ---- hero install tabs ------------------------------------------------------------------
 
@@ -94,63 +66,46 @@ const layers = [
 const steps = [
   {
     id: 'install',
+    code: code('step.install'),
     title: 'install',
     hint: 'add the package',
-    code: '# the models ship inside the package\npnpm add img-auto-parallax',
-    lang: 'bash',
     filename: 'terminal',
   },
   {
     id: 'register',
+    code: code('step.register'),
     title: 'register',
     hint: 'define the element',
-    code: `// registers <img-auto-parallax>
-import 'img-auto-parallax/define'
-
-// or configure first, under any tag name
-import {
-  configure,
-  defineImgAutoParallax,
-} from 'img-auto-parallax'
-
-configure({ model: 'fastdepth' })
-defineImgAutoParallax('depth-img')`,
-    lang: 'ts',
     filename: 'main.ts',
   },
   {
     id: 'use',
+    code: code('step.use'),
     title: 'use',
     hint: 'swap your <img>',
-    code: `<!-- sizes like an image; your CSS wins -->
-<img-auto-parallax
-  src="/photo.jpg"
-  alt="A mountain lake"
-  width="1280" height="960"
-  defocus="0.6"
-></img-auto-parallax>`,
-    lang: 'html',
     filename: 'index.html',
   },
   {
     id: 'bundle',
+    code: code('step.bundle'),
     title: 'bundle',
     hint: 'vite config',
-    code: `// keep the models and wasm resolvable
-export default defineConfig({
-  optimizeDeps: {
-    exclude: ['img-auto-parallax', 'onnxruntime-web'],
-  },
-})`,
-    lang: 'ts',
     filename: 'vite.config.ts',
+  },
+  {
+    id: 'precompile',
+    code: code('step.precompile'),
+    title: 'precompile',
+    hint: 'optional · see below',
+    filename: 'index.html',
   },
 ] as const
 
 const attributes = [
   ['disabled', 'false', 'Behave exactly like a plain <img>: no model, no GPU work.'],
+  ['src-depth', '—', 'A precompiled depth map (grayscale, near is bright), e.g. from `img-auto-parallax precompute`. When set, no model or ONNX Runtime is loaded at all.'],
   ['model', 'depth-anything', '`depth-anything` (bundled), `midas` (64 MB, on demand), `fastdepth` (5 MB, bundled), or a registerModel() name.'],
-  ['strength', '0.05', 'Maximum displacement, as a fraction of the image height (0–0.3).'],
+  ['strength', '0.03', 'Maximum displacement, as a fraction of the image height (0–0.3).'],
   ['focus-depth', '0.5', 'Which depth stays still: 0 = background, 1 = foreground.'],
   ['defocus', '0', 'Depth of field (0–1). Focus pulls to whatever is under the pointer, and falls back to focus-depth at rest.'],
   ['refocus', 'false', 'With defocus, bring the whole image back into focus while the pointer is not over it.'],
@@ -178,58 +133,71 @@ function inline(text: string): string {
     .replace(/`([^`]+)`/g, '<code>$1</code>')
 }
 
-const heroTag = '<img-auto-parallax src="/forest.jpg" />'
+const heroImages = [
+  photos['tokyo-street'],
+  photos['temple-path'],
+  photos['pour-over'],
+  photos['stockholm-metro'],
+  photos.sheep,
+  photos.bookstall,
+]
+/** The hero adds a touch of depth of field to the page defaults. */
+const heroProps = { ...pageProps, defocus: 0.2 } as const
+const heroIndex = ref(0)
+const heroPaused = ref(false)
+const heroTag = computed(() => code('hero', { src: `/${heroImages[heroIndex.value]!.name}` }))
 
-const configureCode = `import { configure, isSupported, preload } from 'img-auto-parallax'
+// Loop every 6 s; pause while the pointer is on the image, and for reduced motion.
+let heroTimer: ReturnType<typeof setInterval> | undefined
+function restartHero(): void {
+  clearInterval(heroTimer)
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches)
+    return
+  heroTimer = setInterval(() => {
+    if (!heroPaused.value && !document.hidden)
+      heroIndex.value = (heroIndex.value + 1) % heroImages.length
+  }, 6000)
+}
+function showHero(index: number): void {
+  heroIndex.value = index
+  restartHero()
+}
+onMounted(restartHero)
+onBeforeUnmount(() => clearInterval(heroTimer))
 
-configure({
-  // default for elements without a model attribute:
-  // 'depth-anything' | 'midas' | 'fastdepth' | name | spec
-  model: 'depth-anything',
-  onProgress: ({ loaded, total }) => console.log(loaded / total),
-})
-
-// start loading before any image is visible
-preload()
-// true once depth works on this device
-await isSupported()`
-
-const stylingCode = `img-auto-parallax {
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  /* fill · contain · cover, like <img> */
-  object-fit: cover;
-  border-radius: 12px;
+const precompile = {
+  html: code('precompile.html'),
+  vite: code('precompile.vite'),
+  cli: code('precompile.cli'),
+  node: code('precompile.node'),
 }
 
-/* the fallback <img>, and the parallax layer */
-img-auto-parallax::part(img) {}
-img-auto-parallax::part(canvas) {}
+const precompileOptions = [
+  ['include', '—', 'Glob(s) relative to the Vite root (plugin) or `cwd` (Node); positional arguments on the CLI. JPEG and PNG.'],
+  ['model', 'depth-anything', '`depth-anything`, `midas`, `fastdepth`, a registered name or a spec. Inference runs on the CPU.'],
+  ['resolution', '518', 'Long side of the model input in px, or `full` for the image size. The map is always written 1:1 with the photo; `full` is about 60× slower and usually softer.'],
+  ['suffix', '.depth.png', 'Replaces the image extension: `sheep.jpg` → `sheep.depth.png`, written next to it.'],
+  ['force', 'false', 'Regenerate even when an image is unchanged.'],
+  ['cacheFile', 'node_modules/.cache/…', 'Where the manifest of content hashes, model and resolution lives (plugin and Node only).'],
+] as const
 
-/* the smoothed pointer, −1…1, for your own effects */
-img-auto-parallax[data-active] {
-  rotate: y calc(var(--img-auto-parallax-x) * 4deg);
-}`
+const configureCode = code('configure')
+
+const stylingCode = code('styling')
 </script>
 
 <template>
   <!-- nav -->
   <nav class="border-b border-[var(--line)] bg-[color-mix(in_oklab,var(--bg)_82%,transparent)] top-0 sticky z-40 backdrop-blur-md">
     <div class="px-4 flex gap-6 h-14 items-center sm:px-6">
-      <a href="#" class="flex gap-3 items-center" aria-label="img-auto-parallax home">
-        <span class="i-ph-stack-simple-fill text-xl text-[var(--strong)]" />
-        <span class="text-xl text-[var(--faint)] font-light">/</span>
-        <span class="text-[22px] text-[var(--strong)] leading-none font-serif">img-auto-parallax</span>
-      </a>
+      <a href="#" class="text-[22px] text-[var(--strong)] leading-none font-serif">img-auto-parallax</a>
       <div class="text-sm muted gap-5 hidden items-center md:flex">
         <a href="#playground" class="transition hover:text-[var(--text)]">Playground</a>
-        <a href="#breakdown" class="transition hover:text-[var(--text)]">Breakdown</a>
-        <a href="#depth-effect" class="transition hover:text-[var(--text)]">Lock Screen</a>
-        <a href="#usage" class="transition hover:text-[var(--text)]">Install</a>
+        <a href="#usage" class="transition hover:text-[var(--text)]">Installation</a>
         <a href="#api" class="transition hover:text-[var(--text)]">API</a>
+        <a href="#examples" class="transition hover:text-[var(--text)]">Examples</a>
       </div>
       <div class="ml-auto flex gap-2 items-center">
-        <a href="#usage" class="button hidden sm:inline-flex">Get started</a>
         <a :href="GITHUB" class="muted rounded-md grid h-8 w-8 transition place-items-center hover:text-[var(--text)]" aria-label="GitHub">
           <span class="i-ph-github-logo-fill text-lg" />
         </a>
@@ -272,23 +240,37 @@ img-auto-parallax[data-active] {
         </div>
       </div>
 
-      <figure class="panel m-0">
-        <div class="panel-head">
-          <span class="text-[var(--text)]">forest.jpg</span>
-          <span class="flex gap-2 items-center">
-            <span class="rounded-full h-1.5 w-1.5" :class="support === 'ready' ? 'bg-[#00ca52]' : support === 'checking' ? 'bg-[#f5a524] animate-pulse' : 'bg-[var(--faint)]'" />
-            {{ supportLabel }}
-          </span>
+      <figure class="m-0" @pointerenter="heroPaused = true" @pointerleave="heroPaused = false">
+        <div class="panel">
+          <CodeBlock bare class="border-b border-[var(--line)]" :code="heroTag" />
+          <!-- three photos cross-fading in a loop; each estimates nothing (precompiled maps) -->
+          <div class="aspect-[16/10] relative overflow-hidden">
+            <img-auto-parallax
+              v-for="(image, index) in heroImages"
+              :key="image.src"
+              v-bind="heroProps"
+              :src="image.src"
+              :src-depth="depthFor(image.src)"
+              :alt="image.alt"
+              class="transition-opacity duration-1000 inset-0 absolute"
+              :class="index === heroIndex ? 'opacity-100' : 'opacity-0 pointer-events-none'"
+              :aria-hidden="index === heroIndex ? undefined : 'true'"
+              style="width: 100%; height: 100%; object-fit: cover; background: transparent"
+            />
+          </div>
         </div>
-        <CodeBlock bare class="border-b border-[var(--line)]" lang="html" :code="heroTag" />
-        <img-auto-parallax
-          v-bind="parallaxProps"
-          src="/images/forest.jpg"
-          alt="A dirt path through a foggy redwood forest"
-          width="1600"
-          height="1017"
-          class="block"
-        />
+        <div class="mt-4 flex gap-1.5 justify-center">
+          <button
+            v-for="(image, index) in heroImages"
+            :key="image.src"
+            type="button"
+            class="p-0 border-0 rounded-full h-1.5 cursor-pointer transition-all"
+            :class="index === heroIndex ? 'w-5 bg-[var(--strong)]' : 'w-1.5 bg-[var(--faint)] hover:bg-[var(--muted)]'"
+            :aria-label="`Show ${image.name}`"
+            :aria-current="index === heroIndex"
+            @click="showHero(index)"
+          />
+        </div>
       </figure>
     </header>
 
@@ -299,7 +281,7 @@ img-auto-parallax[data-active] {
           Playground
         </h2>
         <p class="subheading mt-4">
-          Every control is a plain attribute, and drives every image on this page. Drop your own photo anywhere.
+          Every control is a plain attribute. Drop your own photo anywhere.
         </p>
       </div>
       <Playground />
@@ -339,15 +321,16 @@ img-auto-parallax[data-active] {
           <div class="border border-[var(--line)] rounded-md overflow-hidden">
             <img-auto-parallax
               v-if="layer.props"
-              v-bind="{ ...parallaxProps, ...layer.props }"
-              src="/images/cabin.jpg"
-              alt="A living room with a blue couch and potted plants"
-              width="1600"
-              height="1067"
+              v-bind="{ ...pageProps, ...layer.props }"
+              :src="photos.bench.src"
+              :src-depth="depthFor(photos.bench.src)"
+              :alt="photos.bench.alt"
+              :width="photos.bench.size[0]"
+              :height="photos.bench.size[1]"
               loading="lazy"
               class="block"
             />
-            <img v-else src="/images/cabin.jpg" alt="A living room with a blue couch and potted plants, as a plain image" width="1600" height="1067" loading="lazy" class="h-auto w-full block">
+            <img v-else :src="photos.bench.src" :alt="`${photos.bench.alt}, as a plain image`" :width="photos.bench.size[0]" :height="photos.bench.size[1]" loading="lazy" class="h-auto w-full block">
           </div>
         </li>
       </ol>
@@ -373,7 +356,7 @@ img-auto-parallax[data-active] {
           Installation
         </h2>
         <p class="subheading mt-4">
-          No model server, no API keys. Depth Anything V2 and FastDepth ship inside the package, and everything runs in the browser.
+          No model server, no API keys. Depth Anything V2 and FastDepth ship inside the package and run in the browser, or precompile depth maps at build time and skip the model entirely.
         </p>
       </div>
       <ol class="m-0 p-0 list-none gap-8 grid">
@@ -383,9 +366,90 @@ img-auto-parallax[data-active] {
             <span class="text-[17px]">{{ step.title }}</span>
             <span class="text-sm muted">{{ step.hint }}</span>
           </div>
-          <CodeBlock :filename="step.filename" line-numbers :code="step.code" :lang="step.lang" />
+          <CodeBlock :filename="step.filename" line-numbers :code="step.code" />
         </li>
       </ol>
+
+      <!-- precompiled depth maps -->
+      <div id="precompile" class="mt-24">
+        <div class="mb-10 text-center">
+          <h3 class="heading text-[clamp(26px,3.6vw,36px)]">
+            Precompiled depth maps
+          </h3>
+          <p class="subheading mt-4">
+            Run the model once at build time instead of in every visitor's browser. Pages then load only the photo and a small PNG, with no model, ONNX Runtime or wasm.
+          </p>
+        </div>
+
+        <div class="gap-8 grid">
+          <div class="gap-3 grid md:gap-8 md:grid-cols-[220px_minmax(0,1fr)]">
+            <div class="gap-1 grid content-start md:pt-2">
+              <span class="label">how it works</span>
+              <span class="text-[17px]">src-depth</span>
+              <span class="text-sm muted">grayscale PNG, near is bright, 1:1 with the image</span>
+            </div>
+            <div class="gap-3 grid">
+              <CodeBlock filename="index.html" line-numbers :code="precompile.html" />
+              <p class="text-sm muted leading-relaxed m-0">
+                With <code>src-depth</code> set, the element skips the model entirely; everything else (parallax, <code>defocus</code>, <code>view="depth"</code>, layers) works the same.
+                Maps from <code>precompute</code> are 1:1 with the photo (up to 2048&nbsp;px), with depth edges already snapped to the photo's edges, so they are used as is. Maps of any other size are upsampled on the GPU the same way. <code>model</code> and <code>resolution</code> no longer apply; images without a map keep using the model.
+              </p>
+            </div>
+          </div>
+
+          <div class="gap-3 grid md:gap-8 md:grid-cols-[220px_minmax(0,1fr)]">
+            <div class="gap-1 grid content-start md:pt-2">
+              <span class="label">vite</span>
+              <span class="text-[17px]">at build time</span>
+              <span class="text-sm muted">img-auto-parallax/vite</span>
+            </div>
+            <div class="gap-3 grid">
+              <CodeBlock filename="vite.config.ts" line-numbers :code="precompile.vite" />
+              <p class="text-sm muted leading-relaxed m-0">
+                Maps are written next to each image, so files in <code>public/</code> ship with the build. Unchanged images are skipped, so after the first run (about 4 s per image) starts are instant.
+                Generated maps are build output: add <code>*.depth.png</code> to <code>.gitignore</code>, or commit them to skip generation on CI.
+              </p>
+            </div>
+          </div>
+
+          <div class="gap-3 grid md:gap-8 md:grid-cols-[220px_minmax(0,1fr)]">
+            <div class="gap-1 grid content-start md:pt-2">
+              <span class="label">cli</span>
+              <span class="text-[17px]">any build</span>
+              <span class="text-sm muted">npx img-auto-parallax precompute</span>
+            </div>
+            <CodeBlock filename="terminal" line-numbers :code="precompile.cli" />
+          </div>
+
+          <div class="gap-3 grid md:gap-8 md:grid-cols-[220px_minmax(0,1fr)]">
+            <div class="gap-1 grid content-start md:pt-2">
+              <span class="label">node</span>
+              <span class="text-[17px]">your own pipeline</span>
+              <span class="text-sm muted">img-auto-parallax/node · Node 22+</span>
+            </div>
+            <CodeBlock filename="build.ts" line-numbers :code="precompile.node" />
+          </div>
+
+          <div class="gap-3 grid md:gap-8 md:grid-cols-[220px_minmax(0,1fr)]">
+            <div class="gap-1 grid content-start md:pt-2">
+              <span class="label">options</span>
+              <span class="text-[17px]">all three</span>
+              <span class="text-sm muted">plugin · cli flags · node</span>
+            </div>
+            <div class="panel">
+              <div class="panel-head">
+                <span class="text-[var(--text)]">option</span>
+                <span>default</span>
+              </div>
+              <div v-for="([name, fallback, description], index) in precompileOptions" :key="name" class="px-3 py-3 gap-1 grid md:gap-4 md:grid-cols-[110px_150px_minmax(0,1fr)]" :class="index ? 'border-t border-[var(--line-faint)]' : ''">
+                <span class="text-[13px] text-[var(--strong)] font-mono">{{ name }}</span>
+                <span class="text-[12px] text-[var(--faint)] font-mono">{{ fallback }}</span>
+                <span class="text-sm muted leading-relaxed" v-html="inline(description)" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- api -->
@@ -424,26 +488,27 @@ img-auto-parallax[data-active] {
           </div>
         </div>
         <div class="gap-4 grid content-start">
-          <CodeBlock filename="configure.ts" lang="ts" line-numbers :code="configureCode" />
-          <CodeBlock filename="style.css" lang="css" line-numbers :code="stylingCode" />
+          <CodeBlock filename="configure.ts" line-numbers :code="configureCode" />
+          <CodeBlock filename="style.css" line-numbers :code="stylingCode" />
         </div>
       </div>
     </section>
 
-    <!-- gallery: masonry, images only -->
-    <section id="gallery" class="container-page pb-32 pt-24 md:pb-44 md:pt-32">
+    <!-- examples: masonry, images only -->
+    <section id="examples" class="container-page pb-32 pt-24 md:pb-44 md:pt-32">
       <div class="mb-8 flex gap-4 items-end justify-between">
         <h2 class="text-3xl tracking-[-0.02em] font-normal m-0">
-          Browse the gallery
+          Examples
         </h2>
-        <a href="#playground" class="text-sm muted transition hover:text-[var(--text)]">Tune these ↑</a>
+        <a href="#playground" class="text-sm muted transition hover:text-[var(--text)]">Try your own ↑</a>
       </div>
       <div class="gap-3 columns-1 lg:columns-3 sm:columns-2">
         <img-auto-parallax
           v-for="image in gallery"
           :key="image.src"
-          v-bind="parallaxProps"
+          v-bind="pageProps"
           :src="image.src"
+          :src-depth="depthFor(image.src)"
           :alt="image.alt"
           :width="image.size[0]"
           :height="image.size[1]"
@@ -458,4 +523,14 @@ img-auto-parallax[data-active] {
       </p>
     </section>
   </main>
+
+  <footer class="border-t border-[var(--line)]">
+    <div class="text-sm muted container-page py-8 flex flex-wrap gap-x-6 gap-y-2 items-center justify-between">
+      <span>
+        Powered by <a href="https://vgpu.sh" class="text-[var(--text)] underline underline-offset-2">vgpu</a>
+        by <a href="https://vercel.com" class="text-[var(--text)] underline underline-offset-2">Vercel</a>.
+      </span>
+      <a :href="GITHUB" class="transition hover:text-[var(--text)]">GitHub →</a>
+    </div>
+  </footer>
 </template>

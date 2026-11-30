@@ -7,7 +7,8 @@ import { surface } from 'vgpu'
 import { gyroAvailable, needsGyroPermission, prefersGyro, requestGyroPermission, subscribeGyro } from './gyro'
 import { subscribePagePointer } from './page-pointer'
 import { createParallaxPipeline } from './pipeline'
-import { configEvents, getDefaultModel, getModelSession, hasWebGpu } from './runtime'
+import { readPrecompiled } from './preprocess'
+import { configEvents, getDefaultModel, getModelSession, getRenderGpu, hasWebGpu } from './runtime'
 import { clamp1, dimensionToCss, easeFactor, parseEnum, parseNumber } from './utils'
 
 /**
@@ -72,7 +73,7 @@ const IMG_ATTRIBUTES = [
 ] as const
 
 export const DEFAULTS = {
-  strength: 0.05,
+  strength: 0.03,
   focusDepth: 0.5,
   smoothing: 150,
   resolution: 518,
@@ -128,6 +129,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
     ...IMG_ATTRIBUTES,
     'disabled',
     'model',
+    'src-depth',
     'strength',
     'focus-depth',
     'smoothing',
@@ -164,6 +166,8 @@ export class ImgAutoParallaxElement extends HTMLElement {
 
   readonly #pointer: [number, number] = [0, 0]
   readonly #target: [number, number] = [0, 0]
+  /** Seconds into the sway cycle this element starts at, so images on one page drift out of step. */
+  readonly #swayPhase = Math.random() * 77
   /** Someone is actively steering (hovering, tilting, or `setPointer`). */
   #engaged = false
   #raf: number | undefined
@@ -219,6 +223,18 @@ export class ImgAutoParallaxElement extends HTMLElement {
   set disabled(value: boolean) { this.toggleAttribute('disabled', value) }
 
   /** Model for this element: `auto`, a preset (`q4f16`, `q4`, `fp16`, `fp32`) or a registered name. Defaults to `configure({ model })`. */
+  /**
+   * A precompiled depth map (grayscale, near = bright, any size), e.g. from
+   * `img-auto-parallax precompute`. When set, no model or ONNX Runtime is loaded.
+   */
+  get srcDepth(): string | null { return this.getAttribute('src-depth') }
+  set srcDepth(value: string | null | undefined) {
+    if (value)
+      this.setAttribute('src-depth', value)
+    else
+      this.removeAttribute('src-depth')
+  }
+
   get model(): string | null { return this.getAttribute('model') }
   set model(value: string | null) {
     if (value === null)
@@ -227,7 +243,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
       this.setAttribute('model', value)
   }
 
-  /** Maximum displacement as a fraction of the image height (0–0.3, default 0.05). */
+  /** Maximum displacement as a fraction of the image height (0–0.3, default 0.03). */
   get strength(): number { return parseNumber(this.getAttribute('strength'), DEFAULTS.strength, 0, 0.3) }
   set strength(value: number) { this.setAttribute('strength', String(value)) }
 
@@ -364,6 +380,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
         if (this.#active && this.#view)
           this.#setState('loading')
         break
+      case 'src-depth':
       case 'model':
         if (old !== value)
           this.refresh()
@@ -401,6 +418,14 @@ export class ImgAutoParallaxElement extends HTMLElement {
 
   get #modelOption(): DepthModelOption {
     return this.model ?? getDefaultModel()
+  }
+
+  /** Resolved URL of `src-depth`, or undefined to use a model. */
+  get #depthUrl(): string | undefined {
+    const value = this.srcDepth
+    return value
+      ? new URL(value, document.baseURI).href
+      : undefined
   }
 
   get #modelName(): string {
@@ -449,7 +474,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
       this.#setState('static')
       return
     }
-    if (!this.#visible || this.#failedModel === this.#modelName)
+    if (!this.#visible || (!this.srcDepth && this.#failedModel === this.#modelName))
       return
     if (this.#view) {
       if (this.#hasDepth) {
@@ -470,14 +495,18 @@ export class ImgAutoParallaxElement extends HTMLElement {
   async #start(): Promise<void> {
     const lifecycle = this.#lifecycle
     const modelName = this.#modelName
+    const precompiled = !!this.#depthUrl
     this.#setState('loading')
-    let session: ModelSession
+    let gpu: Gpu
     try {
-      session = await getModelSession(this.#modelOption)
+      gpu = precompiled
+        ? await getRenderGpu()
+        : (await getModelSession(this.#modelOption)).gpu
     }
     catch (error) {
       if (lifecycle === this.#lifecycle) {
-        this.#failedModel = modelName
+        if (!precompiled)
+          this.#failedModel = modelName
         this.#setState('unsupported', error)
       }
       return
@@ -486,12 +515,12 @@ export class ImgAutoParallaxElement extends HTMLElement {
       return
     try {
       this.#view = {
-        gpu: session.gpu,
-        output: surface(session.gpu, this.#canvas, {
+        gpu,
+        output: surface(gpu, this.#canvas, {
           dpr: [1, 2],
           alphaMode: 'premultiplied',
         }),
-        pipeline: createParallaxPipeline(session.gpu),
+        pipeline: createParallaxPipeline(gpu),
       }
     }
     catch (error) {
@@ -516,9 +545,12 @@ export class ImgAutoParallaxElement extends HTMLElement {
       this.#setState('static')
       return
     }
+    const depthUrl = this.#depthUrl
     const modelName = this.#modelName
     const resolution = this.resolution
-    const key = `${modelName} ${resolution} ${url}`
+    const key = depthUrl
+      ? `depth ${depthUrl} ${url}`
+      : `${modelName} ${resolution} ${url}`
     if (key === this.#estimatedKey)
       return
     this.#estimatedKey = key
@@ -527,6 +559,11 @@ export class ImgAutoParallaxElement extends HTMLElement {
     // Keep showing the previous depth while only the model or resolution changes.
     if (!this.#hasDepth)
       this.#setState('loading')
+
+    if (depthUrl) {
+      await this.#applyPrecompiled(view, url, depthUrl, stale)
+      return
+    }
 
     let session: ModelSession
     try {
@@ -541,15 +578,16 @@ export class ImgAutoParallaxElement extends HTMLElement {
       this.#setState('unsupported', error)
       return
     }
+    // A view made for a precompiled map may live on a device the model cannot write to.
+    if (session.gpu !== view.gpu) {
+      this.#estimatedKey = undefined
+      this.#releaseView()
+      this.#sync()
+      return
+    }
 
     try {
-      // A CORS-enabled copy: pixels must be readable for the model, while the
-      // visible <img> keeps the page's own loading behaviour.
-      const source = new Image()
-      source.crossOrigin = 'anonymous'
-      source.decoding = 'async'
-      source.src = url
-      await source.decode()
+      const source = await loadImage(url)
       if (stale())
         return
       await session.estimate(source, { resolution }, (depth, prepared) => {
@@ -571,6 +609,37 @@ export class ImgAutoParallaxElement extends HTMLElement {
     }
     if (stale() || !this.#hasDepth)
       return
+    if (this.disabled) {
+      this.#setState('static')
+    }
+    else {
+      this.#setState('ready')
+      this.#requestRedraw()
+    }
+  }
+
+  /** Use a precompiled depth map: no model, just two image decodes and an upload. */
+  async #applyPrecompiled(view: GpuView, url: string, depthUrl: string, stale: () => boolean): Promise<void> {
+    try {
+      const [source, depthMap] = await Promise.all([
+        loadImage(url),
+        loadImage(depthUrl),
+      ])
+      if (stale())
+        return
+      view.pipeline.setNearness(readPrecompiled(source, depthMap))
+      this.#hasDepth = true
+      this.#draw(view)
+    }
+    catch (error) {
+      if (stale())
+        return
+      this.#estimatedKey = undefined
+      this.#hasDepth = false
+      console.warn(`[img-auto-parallax] showing a plain image; could not use depth map ${depthUrl}:`, error)
+      this.#setState('error', error)
+      return
+    }
     if (this.disabled) {
       this.#setState('static')
     }
@@ -660,7 +729,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
     }
     const swaying = this.idle === 'sway' && !this.#engaged && this.#visible
     if (swaying) {
-      const t = now / 1000
+      const t = now / 1000 + this.#swayPhase
       this.#target[0] = Math.sin(t * Math.PI * 2 / 7) * 0.6
       this.#target[1] = Math.sin(t * Math.PI * 2 / 11) * 0.35
     }
@@ -836,4 +905,17 @@ function readObjectFit(element: Element): ObjectFit {
   return OBJECT_FITS.includes(value)
     ? value
     : 'fill'
+}
+
+/**
+ * A CORS-enabled copy of an image: pixels must be readable, while the visible
+ * <img> keeps the page's own loading behaviour.
+ */
+async function loadImage(url: string): Promise<HTMLImageElement> {
+  const image = new Image()
+  image.crossOrigin = 'anonymous'
+  image.decoding = 'async'
+  image.src = url
+  await image.decode()
+  return image
 }

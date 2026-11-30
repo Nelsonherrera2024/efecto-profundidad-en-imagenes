@@ -182,3 +182,25 @@ async function createModelSession(ort: Ort, model: DepthModelSpec, key: string, 
     },
   }
 }
+
+let standaloneGpu: Promise<Gpu> | undefined
+
+/**
+ * A GPU for elements that only render (precompiled depth maps): ONNX Runtime's
+ * device when it already exists, otherwise a plain vgpu device, so no model or
+ * wasm is ever loaded.
+ */
+export async function getRenderGpu(): Promise<Gpu> {
+  if (sharedGpu)
+    return sharedGpu
+  standaloneGpu ??= (async () => {
+    if (!hasWebGpu())
+      throw new Error('WebGPU is not available.')
+    const { init } = await import('vgpu')
+    return init()
+  })()
+  standaloneGpu.catch(() => {
+    standaloneGpu = undefined
+  })
+  return standaloneGpu
+}

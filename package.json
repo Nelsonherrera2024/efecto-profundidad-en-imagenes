@@ -28,14 +28,22 @@
   "exports": {
     ".": "./dist/index.mjs",
     "./define": "./dist/define.mjs",
+    "./node": "./dist/node.mjs",
+    "./vite": "./dist/vite.mjs",
     "./models/*": "./models/*",
     "./package.json": "./package.json"
   },
   "types": "./dist/index.d.mts",
+  "bin": {
+    "img-auto-parallax": "./dist/cli.mjs"
+  },
   "files": [
     "dist",
     "models"
   ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "tsdown",
     "dev": "pnpm -C docs dev",
@@ -48,14 +56,25 @@
     "typecheck": "tsc && pnpm -C docs typecheck",
     "ci": "pnpm run lint && pnpm run typecheck && pnpm run knip && pnpm run build && pnpm run test --run"
   },
+  "peerDependencies": {
+    "vite": ">=6"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
   "dependencies": {
+    "jpeg-js": "catalog:",
     "onnxruntime-web": "catalog:prod",
+    "pngjs": "catalog:",
     "vgpu": "catalog:prod"
   },
   "devDependencies": {
     "@antfu/eslint-config": "catalog:cli",
     "@antfu/ni": "catalog:cli",
     "@types/node": "catalog:types",
+    "@types/pngjs": "catalog:",
     "@unocss/eslint-plugin": "catalog:",
     "@webgpu/types": "catalog:types",
     "bumpp": "catalog:cli",

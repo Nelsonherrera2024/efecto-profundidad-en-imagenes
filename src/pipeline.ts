@@ -1,13 +1,16 @@
 import type { Buffer, Compute, Effect, Gpu, Surface, Target } from 'vgpu'
 import type { ObjectFit } from './fit'
 import type { DepthModelSpec } from './models'
-import type { PreparedFrame } from './preprocess'
+import type { PrecompiledFrame, PreparedFrame } from './preprocess'
 import { compute, effect, frame } from 'vgpu'
 import { fitTransform } from './fit'
+import closeDepthWgsl from './shaders/close-depth.wgsl'
 import focusWgsl from './shaders/focus.wgsl'
 import normalizeDepthWgsl from './shaders/normalize-depth.wgsl'
 import parallaxWgsl from './shaders/parallax.wgsl'
 import reduceRangeWgsl from './shaders/reduce-range.wgsl'
+import sharpenDepthWgsl from './shaders/sharpen-depth.wgsl'
+import upsampleDepthWgsl from './shaders/upsample-depth.wgsl'
 
 interface ParallaxParams {
   /** Pointer position over the image, -1..1 on each axis. */
@@ -49,6 +52,8 @@ export interface ParallaxPipeline {
   readonly hasResult: boolean
   /** Store a new depth result (still GPU-resident) together with its frame. */
   update: (depth: Buffer, model: DepthModelSpec, prepared: PreparedFrame) => void
+  /** Store a precompiled nearness map (0..1, near = 1) together with its frame. */
+  setNearness: (frame: PrecompiledFrame) => void
   draw: (gpu: Gpu, output: Surface | Target, params: ParallaxParams) => void
   dispose: () => void
 }
@@ -68,13 +73,105 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
   const focusState = storage(4, 'focus')
   /** Snap the focus on the next draw instead of easing (new image). */
   let snapFocus = true
+  /** Nearness at the depth source's resolution (model output, or a map of another size). */
+  let lowNearness = storage(4, 'nearness-low')
+  let lowBytes = 4
+  /** Nearness at the colour image's resolution, edges following the photo. */
+  let fullNearness = storage(4, 'nearness-full')
+  /** `fullNearness` with occlusion edges snapped to steps: what rendering and focus read. */
   let nearness = storage(4, 'nearness')
   let nearnessBytes = 4
   let depthSize: [number, number] = [1, 1]
+  const upsampler: Compute = compute(gpu, upsampleDepthWgsl, { label: `${label}-upsample` })
+  const dilater: Compute = compute(gpu, closeDepthWgsl, { label: `${label}-dilate` })
+  const eroder: Compute = compute(gpu, closeDepthWgsl, { label: `${label}-erode` })
+  const sharpener: Compute = compute(gpu, sharpenDepthWgsl, { label: `${label}-sharpen` })
   let colour = storage(4, 'colour')
   let colourBytes = 4
   let colourSize: [number, number] = [1, 1]
   let hasResult = false
+
+  function resize(buffer: Buffer, bytes: number, needed: number, name: string): Buffer {
+    if (bytes === needed)
+      return buffer
+    buffer.dispose()
+    return storage(needed, name)
+  }
+
+  function ensureLow(size: readonly [number, number]): void {
+    const needed = size[0] * size[1] * 4
+    lowNearness = resize(lowNearness, lowBytes, needed, 'nearness-low')
+    lowBytes = needed
+  }
+
+  function ensureNearness(size: readonly [number, number]): void {
+    const needed = size[0] * size[1] * 4
+    if (nearnessBytes !== needed) {
+      fullNearness = resize(fullNearness, nearnessBytes, needed, 'nearness-full')
+      nearness = resize(nearness, nearnessBytes, needed, 'nearness')
+    }
+    nearnessBytes = needed
+    depthSize = [size[0], size[1]]
+  }
+
+  /** Low-res nearness → colour resolution, edges following the photo (needs the colour uploaded). */
+  function upsample(low: readonly [number, number], high: readonly [number, number]): void {
+    ensureNearness(high)
+    upsampler.set({
+      uniforms: { low_size: low, high_size: high },
+      low: lowNearness,
+      colour,
+      high: fullNearness,
+    })
+    upsampler.dispatch(Math.ceil(high[0] / 8), Math.ceil(high[1] / 8))
+    sharpen()
+  }
+
+  /** Close (`fullNearness` → `nearness` → `fullNearness`), then snap edges into `nearness`. */
+  function sharpen(): void {
+    const groups = [
+      Math.ceil(depthSize[0] / 8),
+      Math.ceil(depthSize[1] / 8),
+    ] as const
+    // About 1 px per 512 px of the long side: wide enough for the slivers a depth
+    // model leaves along thin edges, narrow enough to keep real gaps open.
+    const radius = Math.max(1, Math.round(Math.max(depthSize[0], depthSize[1]) / 512))
+    dilater.set({
+      uniforms: { size: depthSize, radius, mode: 0 },
+      source: fullNearness,
+      closed: nearness,
+    })
+    dilater.dispatch(groups[0], groups[1])
+    eroder.set({
+      uniforms: { size: depthSize, radius, mode: 1 },
+      source: nearness,
+      closed: fullNearness,
+    })
+    eroder.dispatch(groups[0], groups[1])
+    sharpener.set({
+      // About 1 px per 768 px of the long side, at most the edge window (4 px).
+      uniforms: {
+        size: depthSize,
+        grow: Math.min(4, Math.max(1, Math.round(Math.max(depthSize[0], depthSize[1]) / 768))),
+      },
+      nearness: fullNearness,
+      sharpened: nearness,
+    })
+    sharpener.dispatch(groups[0], groups[1])
+  }
+
+  function setColour(rgba: Uint8ClampedArray, size: [number, number]): void {
+    const needed = size[0] * size[1] * 4
+    if (colourBytes !== needed) {
+      colour.dispose()
+      colour = storage(needed, 'colour')
+      colourBytes = needed
+    }
+    colour.write(bytes(rgba))
+    colourSize = size
+    hasResult = true
+    snapFocus = true
+  }
 
   return {
     get hasResult() {
@@ -84,12 +181,8 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
     /** Store a new depth result (still GPU-resident) together with its frame. */
     update(depth: Buffer, model: DepthModelSpec, prepared: PreparedFrame) {
       const count = prepared.depthSize[0] * prepared.depthSize[1]
-      if (nearnessBytes !== count * 4) {
-        nearness.dispose()
-        nearness = storage(count * 4, 'nearness')
-        nearnessBytes = count * 4
-      }
-      depthSize = prepared.depthSize
+      ensureLow(prepared.depthSize)
+      setColour(prepared.rgba, prepared.colourSize)
 
       range.write(bytes(new Uint32Array([0xFFFFFFFF, 0])))
       reducer.set({
@@ -110,20 +203,25 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
         },
         depth,
         range,
-        nearness,
+        nearness: lowNearness,
       })
       normalizer.dispatch(Math.ceil(count / 64))
+      upsample(prepared.depthSize, prepared.colourSize)
+    },
 
-      const needed = prepared.colourSize[0] * prepared.colourSize[1] * 4
-      if (colourBytes !== needed) {
-        colour.dispose()
-        colour = storage(needed, 'colour')
-        colourBytes = needed
+    setNearness(frame: PrecompiledFrame) {
+      setColour(frame.rgba, frame.colourSize)
+      const [w, h] = frame.depthSize
+      if (w === frame.colourSize[0] && h === frame.colourSize[1]) {
+        // A 1:1 map (what `precompute` writes) is already refined: use it as is.
+        ensureNearness(frame.depthSize)
+        fullNearness.write(bytes(frame.nearness))
+        sharpen()
+        return
       }
-      colour.write(bytes(prepared.rgba))
-      colourSize = prepared.colourSize
-      hasResult = true
-      snapFocus = true
+      ensureLow(frame.depthSize)
+      lowNearness.write(bytes(frame.nearness))
+      upsample(frame.depthSize, frame.colourSize)
     },
 
     draw(currentGpu: Gpu, output: Surface | Target, params: ParallaxParams) {
@@ -175,6 +273,8 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
     dispose() {
       range.dispose()
       focusState.dispose()
+      lowNearness.dispose()
+      fullNearness.dispose()
       nearness.dispose()
       colour.dispose()
     },

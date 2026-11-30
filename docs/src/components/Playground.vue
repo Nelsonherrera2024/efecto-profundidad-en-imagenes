@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import type { ImgAutoParallaxElement, ParallaxState } from 'img-auto-parallax'
+import type { Code } from '../code'
 import { FileInput, FileInputDropzone, FileInputTrigger } from '@ui-sdk/vue/file-input'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/vue/tabs'
-import { MODEL_PRESETS } from 'img-auto-parallax'
+import { hasWebGpu, MODEL_PRESETS } from 'img-auto-parallax'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { activeDownload, changedAttributes, parallaxProps, resetSettings, settings } from '../composables/settings'
+import { code } from '../code'
+import { activeDownload, changedAttributes, clearDownloads, depthFor, parallaxProps, resetSettings, settings } from '../composables/settings'
+import { photos } from '../gallery'
 import CodeBlock from './CodeBlock.vue'
 import ChoiceControl from './controls/ChoiceControl.vue'
 import RangeControl from './controls/RangeControl.vue'
@@ -18,48 +21,14 @@ interface PlaygroundImage {
 }
 
 const images = ref<PlaygroundImage[]>([
-  {
-    src: '/images/fox.jpg',
-    alt: 'A red fox sitting in the grass',
-    name: 'fox.jpg',
-    size: [1600, 1067],
-  },
-  {
-    src: '/images/forest.jpg',
-    alt: 'A dirt path through a foggy redwood forest',
-    name: 'forest.jpg',
-    size: [1600, 1017],
-  },
-  {
-    src: '/images/alley.jpg',
-    alt: 'A narrow alleyway in a Japanese city at night',
-    name: 'alley.jpg',
-    size: [1200, 1800],
-  },
-  {
-    src: '/images/cabin.jpg',
-    alt: 'A living room with a blue couch and potted plants',
-    name: 'cabin.jpg',
-    size: [1600, 1067],
-  },
-  {
-    src: '/images/lake.jpg',
-    alt: 'Snow-covered mountains reflected in a clear lake',
-    name: 'lake.jpg',
-    size: [1200, 1800],
-  },
-  {
-    src: '/images/fox-close.jpg',
-    alt: 'A close up of a fox\'s face',
-    name: 'fox-close.jpg',
-    size: [1600, 1066],
-  },
-  {
-    src: '/images/orchid.jpg',
-    alt: 'A close up of an orchid with a blurry background',
-    name: 'orchid.jpg',
-    size: [1600, 901],
-  },
+  photos.blossoms,
+  photos['lantern-alley'],
+  photos.umbrellas,
+  photos['train-window'],
+  photos.bookstall,
+  photos.sheep,
+  photos['temple-path'],
+  photos['stockholm-metro'],
 ])
 const current = shallowRef<PlaygroundImage>(images.value[0]!)
 
@@ -97,6 +66,8 @@ onMounted(() => {
     return
   const update = (): void => {
     state.value = element.state
+    if (element.state === 'ready')
+      clearDownloads()
   }
   observer = new MutationObserver(update)
   observer.observe(element, {
@@ -106,6 +77,18 @@ onMounted(() => {
   update()
 })
 onBeforeUnmount(() => observer?.disconnect())
+
+// The manual trigger, demonstrated: steer the image from the scroll position.
+function onScroll(): void {
+  const element = subject.value
+  if (settings.trigger !== 'manual' || !element)
+    return
+  const rect = element.getBoundingClientRect()
+  const progress = (rect.top + rect.height / 2) / innerHeight
+  element.setPointer(0, Math.max(-1, Math.min(1, (progress - 0.5) * 2)))
+}
+onMounted(() => addEventListener('scroll', onScroll, { passive: true }))
+onBeforeUnmount(() => removeEventListener('scroll', onScroll))
 
 const downloadPercent = computed(() => {
   const download = activeDownload.value
@@ -121,6 +104,22 @@ const modelOptions = (Object.keys(MODEL_PRESETS) as (keyof typeof MODEL_PRESETS)
   label: name,
   title: `${MODEL_PRESETS[name].label} · ${Math.round((MODEL_PRESETS[name].bytes ?? 0) / 1e6)} MB`,
 }))
+/** Uploads have no precompiled map, so they still use the model. */
+const usingPrecompiled = computed(() => settings.precompiled && !!depthFor(current.value.src))
+
+const statusLabel = computed(() => {
+  if (!hasWebGpu())
+    return 'no webgpu · plain <img>'
+  const precompiled = usingPrecompiled.value
+  switch (state.value) {
+    case 'ready': return precompiled ? 'precompiled depth · on your gpu' : 'running on your gpu'
+    case 'loading': return precompiled ? 'loading depth map' : 'loading model'
+    case 'unsupported':
+    case 'error': return 'depth unavailable · static'
+    default: return settings.disabled ? 'disabled · plain <img>' : 'waiting'
+  }
+})
+
 const modelNote = computed(() => {
   const spec = MODEL_PRESETS[settings.model]
   const size = `${Math.round((spec.bytes ?? 0) / 1e6)} MB`
@@ -149,53 +148,59 @@ const plain = { maximumFractionDigits: 3 }
 
 // ---- snippets -------------------------------------------------------------------------
 
-const attrLines = computed(() => {
+const sourceFiles = [
+  { value: 'html', filename: 'index.html' },
+  { value: 'vue', filename: 'App.vue' },
+  { value: 'react', filename: 'App.tsx' },
+  { value: 'js', filename: 'main.ts' },
+] as const
+type Format = (typeof sourceFiles)[number]['value']
+
+/** The element's attributes, in order: [name, value] (value `true` for boolean attributes). */
+const attributes = computed(() => {
   const image = current.value
-  const lines = [`src="${image.name}"`, `alt="${image.alt.replace(/"/g, '&quot;')}"`]
-  if (image.size)
-    lines.push(`width="${image.size[0]}" height="${image.size[1]}"`)
-  for (const [name, value] of changedAttributes.value) {
-    lines.push(value === true
-      ? name
-      : `${name}="${value}"`)
-  }
-  return lines
+  const list: [string, string | true][] = [
+    ['src', image.name],
+    ['alt', image.alt],
+  ]
+  if (usingPrecompiled.value)
+    list.push(['src-depth', `${image.name.replace(/\.[^.]+$/, '')}.depth.png`])
+  return [
+    ...list,
+    ...changedAttributes.value,
+  ]
 })
 
-const sourceFiles = [
-  { value: 'html', filename: 'index.html', lang: 'html' },
-  { value: 'vue', filename: 'App.vue', lang: 'vue' },
-  { value: 'react', filename: 'App.tsx', lang: 'tsx' },
-  { value: 'js', filename: 'main.ts', lang: 'ts' },
-] as const
-
-const snippets = computed<Record<(typeof sourceFiles)[number]['value'], string>>(() => {
-  const element = `<img-auto-parallax\n  ${attrLines.value.join('\n  ')}\n/>`
-  const indent = (text: string, by: string): string => text.split('\n').map(line => by + line).join('\n')
-  const scriptClose = '</scr' + 'ipt>'
+/** Every snippet is highlighted at build time; here we only pick lines and fill values. */
+const snippets = computed<Record<Format, Code>>(() => {
+  const size = current.value.size
+  const attrLines = (format: Exclude<Format, 'js'>): Code[] => {
+    const lines = attributes.value.map(([name, value]) => code(`attr.${format}.${name}`, {
+      value: value === true
+        ? ''
+        : value,
+    }))
+    if (size)
+      lines.splice(2, 0, code(`attr.${format}.size`, { width: size[0], height: size[1] }))
+    return lines
+  }
+  // JS strings are single-quoted: escape quotes in values like alt text.
+  const props = attributes.value.map(([name, value]) => code(`prop.${name}`, {
+    value: value === true
+      ? ''
+      : value.replace(/'/g, '\\\''),
+  }))
   return {
-    html: `<script type="module">\n  import 'img-auto-parallax/define'\n${scriptClose}\n\n${element.replace('/>', '></img-auto-parallax>')}`,
-    vue: `<script setup lang="ts">\nimport 'img-auto-parallax/define'\n${scriptClose}\n\n<template>\n${indent(element, '  ')}\n</template>`,
-    react: `import 'img-auto-parallax/define'\n\nexport function Photo() {\n  return (\n${indent(element, '    ')}\n  )\n}`,
-    js: [
-      `import { defineImgAutoParallax } from 'img-auto-parallax'`,
-      ``,
-      `defineImgAutoParallax()`,
-      ``,
-      `const image = document.createElement('img-auto-parallax')`,
-      `image.src = '${current.value.name}'`,
-      `image.alt = '${current.value.alt.replace(/'/g, '\\\'')}'`,
-      ...changedAttributes.value.map(([name, value]) => {
-        const prop = name.replace(/-(\w)/g, (_, c: string) => c.toUpperCase())
-        const literal = value === true
-          ? 'true'
-          : Number.isNaN(Number(value))
-            ? `'${value}'`
-            : value
-        return `image.${prop} = ${literal}`
-      }),
-      `document.body.append(image)`,
-    ].join('\n'),
+    html: code('playground.html', {}, {
+      attrs: attrLines('html'),
+    }),
+    vue: code('playground.vue', {}, {
+      attrs: attrLines('vue'),
+    }),
+    react: code('playground.react', {}, {
+      attrs: attrLines('react'),
+    }),
+    js: code('playground.js', {}, { props }),
   }
 })
 
@@ -203,22 +208,12 @@ const columns = [
   { id: 'model', title: 'model', hint: 'pick a network' },
   { id: 'motion', title: 'motion', hint: 'how it moves' },
   { id: 'look', title: 'look', hint: 'what it shows' },
-  { id: 'image', title: 'image', hint: 'try your own' },
 ] as const
 
 function columnBorders(index: number): string[] {
   return [
     index > 0
-      ? 'border-t sm:border-t-0'
-      : '',
-    index % 2 === 1
-      ? 'sm:border-l'
-      : '',
-    index >= 2
-      ? 'sm:border-t lg:border-t-0'
-      : '',
-    index === 2
-      ? 'lg:border-l'
+      ? 'border-t md:border-t-0 md:border-l'
       : '',
   ]
 }
@@ -240,7 +235,7 @@ function columnBorders(index: number): string[] {
         <TabsIndicator />
       </TabsList>
       <TabsPanel v-for="file in sourceFiles" :key="file.value" :value="file.value" class="flex-1">
-        <CodeBlock bare line-numbers :code="snippets[file.value]" :lang="file.lang" />
+        <CodeBlock bare line-numbers :code="snippets[file.value]" />
       </TabsPanel>
       <div class="mt-auto px-3 py-2.5 border-t border-[var(--line)] flex flex-wrap gap-x-3 gap-y-1 items-center">
         <span class="label">decode</span><span class="label">→</span>
@@ -254,7 +249,7 @@ function columnBorders(index: number): string[] {
         <span class="text-[var(--text)]">result</span>
         <span class="flex gap-2 items-center">
           <span class="rounded-full h-1.5 w-1.5" :class="state === 'ready' ? 'bg-[#00ca52]' : state === 'loading' ? 'bg-[#f5a524] animate-pulse' : 'bg-[var(--faint)]'" />
-          {{ state }}
+          {{ statusLabel }}
         </span>
       </div>
       <div class="p-4 bg-[var(--bg-raised)] flex-1 grid place-items-center">
@@ -262,6 +257,7 @@ function columnBorders(index: number): string[] {
           ref="subject"
           v-bind="parallaxProps"
           :src="current.src"
+          :src-depth="settings.precompiled ? depthFor(current.src) : undefined"
           :alt="current.alt"
           :width="current.size?.[0]"
           :height="current.size?.[1]"
@@ -283,11 +279,45 @@ function columnBorders(index: number): string[] {
           <span class="ml-auto">{{ current.name }}</span>
         </template>
       </div>
+      <!-- images: under the result, so the controls get the full width -->
+      <div class="px-3 py-3 border-t border-[var(--line)] flex gap-1.5 items-center overflow-x-auto">
+        <FileInput :value="files" accept="image/*" @value-change="onFiles">
+          <FileInputTrigger
+            class="muted border border-[var(--line)] rounded-md border-dashed bg-transparent shrink-0 grid h-12 w-12 cursor-pointer transition place-items-center hover:text-[var(--text)]"
+            aria-label="Upload an image"
+            title="Upload an image (or drop one anywhere)"
+          >
+            <span class="i-ph-plus" />
+          </FileInputTrigger>
+          <FileInputDropzone
+            target="document"
+            class="bg-[color-mix(in_oklab,var(--bg)_75%,transparent)] hidden inset-0 place-items-center fixed z-50 backdrop-blur-sm data-[dragging]:grid"
+          >
+            <div class="text-sm font-mono px-14 py-10 border border-[var(--strong)] rounded-[var(--radius)] border-dashed bg-[var(--bg)] gap-2 grid place-items-center">
+              <span class="i-ph-image-square text-3xl" />
+              drop to try your image
+            </div>
+          </FileInputDropzone>
+        </FileInput>
+        <button
+          v-for="image in images"
+          :key="image.src"
+          type="button"
+          class="p-0 border rounded-md shrink-0 h-12 w-12 transition overflow-hidden"
+          :class="image === current ? 'border-[var(--strong)]' : 'border-[var(--line)] opacity-60 hover:opacity-100'"
+          :aria-pressed="image === current"
+          :aria-label="`Use ${image.name}`"
+          :title="image.name"
+          @click="current = image"
+        >
+          <img :src="image.src" alt="" class="h-full w-full object-cover">
+        </button>
+      </div>
     </div>
   </div>
 
   <!-- controls -->
-  <form class="panel mt-4 grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.85fr)] sm:grid-cols-2" @submit.prevent>
+  <form class="panel mt-4 grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1fr)]" @submit.prevent>
     <section
       v-for="(column, index) in columns"
       :key="column.id"
@@ -305,11 +335,14 @@ function columnBorders(index: number): string[] {
 
       <div class="p-3.5 gap-4 grid content-start">
         <template v-if="column.id === 'model'">
-          <ChoiceControl v-model="settings.model" label="model" :options="modelOptions" />
-          <p class="muted text-[10.5px] font-mono m-0 -mt-2">
-            {{ modelNote }}
-          </p>
-          <ChoiceControl v-model="settings.resolution" label="resolution" :options="resolutionOptions" />
+          <SwitchControl v-model="settings.precompiled" label="use precompiled depth map" hint="src-depth, made at build time" />
+          <div class="gap-4 grid transition-opacity" :class="usingPrecompiled ? 'opacity-40' : ''">
+            <ChoiceControl v-model="settings.model" label="model" :options="modelOptions" />
+            <p class="muted text-[10.5px] font-mono m-0 -mt-2">
+              {{ usingPrecompiled ? 'not used: the map was made with depth-anything at 518' : modelNote }}
+            </p>
+            <ChoiceControl v-model="settings.resolution" label="resolution" :options="resolutionOptions" />
+          </div>
           <SwitchControl v-model="settings.depthView" label="show depth map" hint="view=&quot;depth&quot;" />
         </template>
 
@@ -329,45 +362,6 @@ function columnBorders(index: number): string[] {
           <button type="button" class="button text-[11px] font-mono px-2.5 h-7 w-fit" @click="resetSettings">
             <span class="i-ph-arrow-counter-clockwise" /> reset
           </button>
-        </template>
-
-        <template v-else>
-          <div class="gap-1.5 grid grid-cols-4">
-            <FileInput :value="files" accept="image/*" @value-change="onFiles">
-              <FileInputTrigger
-                class="muted border border-[var(--line)] rounded-md border-dashed bg-transparent grid aspect-square cursor-pointer transition place-items-center hover:text-[var(--text)]"
-                aria-label="Upload an image"
-                title="Upload an image (or drop one anywhere)"
-              >
-                <span class="i-ph-plus" />
-              </FileInputTrigger>
-              <FileInputDropzone
-                target="document"
-                class="bg-[color-mix(in_oklab,var(--bg)_75%,transparent)] hidden inset-0 place-items-center fixed z-50 backdrop-blur-sm data-[dragging]:grid"
-              >
-                <div class="text-sm font-mono px-14 py-10 border border-[var(--strong)] rounded-[var(--radius)] border-dashed bg-[var(--bg)] gap-2 grid place-items-center">
-                  <span class="i-ph-image-square text-3xl" />
-                  drop to try your image
-                </div>
-              </FileInputDropzone>
-            </FileInput>
-            <button
-              v-for="image in images"
-              :key="image.src"
-              type="button"
-              class="p-0 border rounded-md aspect-square transition overflow-hidden"
-              :class="image === current ? 'border-[var(--strong)]' : 'border-[var(--line)] opacity-60 hover:opacity-100'"
-              :aria-pressed="image === current"
-              :aria-label="`Use ${image.name}`"
-              :title="image.name"
-              @click="current = image"
-            >
-              <img :src="image.src" alt="" class="h-full w-full object-cover">
-            </button>
-          </div>
-          <p class="muted text-[10.5px] font-mono m-0">
-            or drop an image anywhere on the page
-          </p>
         </template>
       </div>
     </section>

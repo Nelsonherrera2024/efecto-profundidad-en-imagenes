@@ -5,7 +5,7 @@
       "project": ["src/**/*.ts"]
     },
     "docs": {
-      "project": ["src/**/*.{ts,vue}"],
+      "project": ["src/**/*.{ts,vue}", "plugins/**/*.ts"],
       "ignoreDependencies": ["@iconify-json/ph"]
     }
   }

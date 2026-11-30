@@ -9,3 +9,5 @@ node_modules
 temp
 .eslintcache
 .vercel
+# generated at build time by img-auto-parallax/vite
+docs/public/images/*.depth.png

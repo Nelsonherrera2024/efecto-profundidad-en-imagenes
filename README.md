@@ -37,13 +37,14 @@ export default defineConfig({
 | Attribute | Default | Description |
 | --- | --- | --- |
 | `disabled` | `false` | Behave exactly like `<img>`. |
-| `strength` | `0.05` | Max displacement, fraction of image height (0–0.3). |
+| `strength` | `0.03` | Max displacement, fraction of image height (0–0.3). |
 | `focus-depth` | `0.5` | Depth that stays still: 0 background … 1 foreground. |
 | `smoothing` | `150` | Easing time constant in ms. |
 | `trigger` | `auto` | `self-hover` (pointer over the image) · `page-hover` (pointer anywhere on the page) · `gyro` · `both` (self-hover + gyro) · `manual` · `auto` (gyro on touch, else self-hover). |
 | `idle` | `none` | `sway` drifts gently while idle. |
 | `invert` | `false` | Reverse the motion. |
 | `resolution` | `518` | Long side of the model input in px. |
+| `src-depth` | — | Precompiled depth map; skips the model entirely. |
 | `model` | `configure()` | `depth-anything` (bundled), `midas` (on demand), `fastdepth` (bundled), or a `registerModel()` name. |
 | `view` | `image` | `depth` shows the depth map. |
 | `defocus` | `0` | Depth of field (0–1); focus follows what is under the pointer. |
@@ -52,6 +53,34 @@ export default defineConfig({
 The smoothed pointer is exposed as `--img-auto-parallax-x` / `--img-auto-parallax-y` (−1…1) for custom effects, plus `data-active` while someone is steering. Style the inner image and canvas with `::part(img | canvas)`.
 
 Methods: `setPointer(x, y)` / `setPointer(null)`, `refresh()`. State: `state` / `data-state` (`static` · `loading` · `ready` · `unsupported` · `error`). Events: `load`, `error`, `parallax-ready`, `parallax-error`.
+
+## Precompiled depth maps
+
+Skip the model in the browser entirely: generate depth maps at build time and point each image at its map. Nothing but the photo and a small PNG is downloaded, and no ONNX Runtime or wasm loads.
+
+```html
+<img-auto-parallax src="/fox.jpg" src-depth="/fox.depth.png"></img-auto-parallax>
+```
+
+Generate them with the Vite plugin (runs at dev and build start, cached by content):
+
+```ts
+import { depthMaps } from 'img-auto-parallax/vite'
+
+export default defineConfig({
+  plugins: [
+    depthMaps({ include: 'public/images/*.jpg' })
+  ],
+})
+```
+
+or the CLI, or the Node API (`img-auto-parallax/node`: `precompute()`, `generateDepthMap()`):
+
+```sh
+npx img-auto-parallax precompute "public/images/*.jpg" [--model depth-anything] [--resolution 518] [--force]
+```
+
+Each `photo.jpg` gets a `photo.depth.png` (grayscale, near = bright), 1:1 with the photo up to 2048 px, with depth edges snapped to the photo's edges by joint bilateral upsampling (the same refinement the GPU applies live). Maps of other sizes also work; they are upsampled on the GPU. Inference runs on the CPU in Node (≈4 s per image); JPEG and PNG inputs are supported. Requires Node 22+.
 
 ## Configuration
 
