@@ -562,3 +562,10 @@ img-auto-parallax {
     transition: none;
   }
 }
+
+/* No room beside the tag on phones. */
+@media (max-width: 639px) {
+  .hero-status {
+    display: none;
+  }
+}

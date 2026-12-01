@@ -4,15 +4,17 @@ import type { ObjectFit, ObjectPosition } from './fit'
 import type { DepthModelOption } from './models'
 import type { ParallaxPipeline } from './pipeline'
 import type { ModelSession } from './runtime'
+import type { DepthMapCache, ModelCache, StoredDepthMap } from './storage'
 import type { ImgAutoParallaxEventMap, ParallaxErrorDetail, ParallaxIdle, ParallaxLayer, ParallaxOptions, ParallaxState, ParallaxTrigger, ParallaxView } from './types'
 import { surface } from 'vgpu'
-import { estimateDepth, forgetDepth, getDepth, isDisposed } from './depth-cache'
+import { estimateDepth, forgetDepth, getDepth, hasDepth, isDisposed, readModelDepth } from './depth-cache'
 import { CENTRED, fitTransform, parseObjectPosition } from './fit'
 import { gyroAvailable, needsGyroPermission, prefersGyro, requestGyroPermission, subscribeGyro } from './gyro'
 import { subscribePagePointer } from './page-pointer'
 import { createParallaxPipeline } from './pipeline'
-import { readPrecompiled } from './preprocess'
-import { configEvents, getDefaultModel, getModelSession, getRenderGpu, hasWebGpu, warnWebGpuUnavailable } from './runtime'
+import { readPrecompiled, readStored } from './preprocess'
+import { configEvents, getDefaultModel, getDepthMapCache, getModelCache, getModelSession, getRenderGpu, hasWebGpu, warnWebGpuUnavailable } from './runtime'
+import { DEPTH_MAP_CACHES, MODEL_CACHES, readDepthMap, writeDepthMap } from './storage'
 import { clamp1, dimensionToCss, easeFactor, parseEnum, parseNumber } from './utils'
 
 type ParallaxInput = 'self-hover' | 'page-hover' | 'gyro'
@@ -149,6 +151,8 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     'disabled',
     'model',
     'src-depth',
+    'cache-model',
+    'cache-depth-map',
     'strength',
     'focus-depth',
     'smoothing',
@@ -280,6 +284,31 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.removeAttribute('model')
     else
       this.setAttribute('model', value)
+  }
+
+  /**
+   * Where this element keeps the model it downloads across page loads: `cache-api`
+   * (Cache API), `indexeddb` or `none`. Defaults to `configure({ cacheModel })`.
+   */
+  get cacheModel(): ModelCache | null { return parseCache(this.getAttribute('cache-model'), MODEL_CACHES) }
+  set cacheModel(value: ModelCache | null) {
+    if (value === null)
+      this.removeAttribute('cache-model')
+    else
+      this.setAttribute('cache-model', value)
+  }
+
+  /**
+   * Where this element keeps its estimated depth map across page loads, so a later
+   * visit needs no model: `session` (sessionStorage), `indexeddb` or `none`.
+   * Defaults to `configure({ cacheDepthMap })`. Ignored with `src-depth`.
+   */
+  get cacheDepthMap(): DepthMapCache | null { return parseCache(this.getAttribute('cache-depth-map'), DEPTH_MAP_CACHES) }
+  set cacheDepthMap(value: DepthMapCache | null) {
+    if (value === null)
+      this.removeAttribute('cache-depth-map')
+    else
+      this.setAttribute('cache-depth-map', value)
   }
 
   /** Maximum displacement as a fraction of the image height (0–0.3, default 0.03). */
@@ -452,6 +481,10 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
         if (this.#view && this.#active)
           void this.#estimate()
         break
+      case 'cache-model':
+      case 'cache-depth-map':
+        // Only read on the next download or estimate.
+        break
       case 'disabled':
         this.#sync()
         break
@@ -481,6 +514,37 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 
   get #modelOption(): DepthModelOption {
     return this.model ?? getDefaultModel()
+  }
+
+  get #modelCache(): ModelCache {
+    return this.cacheModel ?? getModelCache()
+  }
+
+  get #depthMapCache(): DepthMapCache {
+    return this.srcDepth
+      ? 'none'
+      : this.cacheDepthMap ?? getDepthMapCache()
+  }
+
+  /** Key of a model estimate for `url`, before the model is resolved (and the stored depth map's key). */
+  #modelKey(url: string): string {
+    return `${this.#modelName} ${this.resolution} ${url}`
+  }
+
+  /**
+   * Whether a stored depth map (`cache-depth-map`) exists for the image, so the
+   * element can start without loading the model. Waits for the image to load,
+   * as its final URL decides the key.
+   */
+  async #hasStoredDepth(): Promise<boolean> {
+    const cache = this.#depthMapCache
+    if (cache === 'none' || this.#forceFresh)
+      return false
+    await imageSettled(this.#img)
+    const url = this.#img.currentSrc || this.#img.src
+    if (!url)
+      return false
+    return hasDepth(`stored ${this.#modelKey(url)}`) || !!await readDepthMap(cache, this.#modelKey(url))
   }
 
   /** Resolved URL of `src-depth`, or undefined to use a model. */
@@ -576,13 +640,16 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   async #start(): Promise<void> {
     const lifecycle = this.#lifecycle
     const modelName = this.#modelName
-    const precompiled = !!this.#depthUrl
     this.#setState('loading')
+    // A stored depth map renders like a precompiled one: no model to load.
+    const precompiled = !!this.#depthUrl || await this.#hasStoredDepth()
+    if (lifecycle !== this.#lifecycle || !this.isConnected)
+      return
     let gpu: Gpu
     try {
       gpu = precompiled
         ? await getRenderGpu()
-        : (await getModelSession(this.#modelOption)).gpu
+        : (await getModelSession(this.#modelOption, this.#modelCache)).gpu
     }
     catch (error) {
       if (lifecycle === this.#lifecycle) {
@@ -640,7 +707,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     const resolution = this.resolution
     const key = depthUrl
       ? `depth ${depthUrl} ${url}`
-      : `${modelName} ${resolution} ${url}`
+      : this.#modelKey(url)
     if (key === this.#estimatedKey)
       return
     this.#estimatedKey = key
@@ -650,10 +717,30 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     if (!this.#hasDepth)
       this.#setState('loading')
 
+    // A depth map stored on an earlier visit (`cache-depth-map`) skips the model.
+    const depthMapCache = this.#depthMapCache
+    const storedKey = `stored ${key}`
+    let stored: StoredDepthMap | undefined
+    let useStored = false
+    if (!depthUrl && depthMapCache !== 'none') {
+      if (this.#forceFresh) {
+        forgetDepth(storedKey)
+      }
+      else if (hasDepth(storedKey)) {
+        useStored = true
+      }
+      else {
+        stored = await readDepthMap(depthMapCache, key)
+        if (stale())
+          return
+        useStored = !!stored
+      }
+    }
+
     let session: ModelSession | undefined
-    if (!depthUrl) {
+    if (!depthUrl && !useStored) {
       try {
-        session = await getModelSession(this.#modelOption)
+        session = await getModelSession(this.#modelOption, this.#modelCache)
       }
       catch (error) {
         if (stale())
@@ -678,15 +765,37 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     // Shared by every element showing this image, so it is estimated once.
     const cacheKey = session
       ? `${session.key} ${resolution} ${url}`
-      : key
+      : useStored
+        ? storedKey
+        : key
     if (this.#forceFresh) {
       this.#forceFresh = false
       forgetDepth(cacheKey)
     }
     try {
       const result = await getDepth(cacheKey, () => {
-        if (session)
-          return this.#withSource(url, source => estimateDepth(session, source, resolution))
+        if (session) {
+          return this.#withSource(url, async (source) => {
+            const result = await estimateDepth(session, source, resolution)
+            if (depthMapCache !== 'none') {
+              readModelDepth(result)
+                .then(map => writeDepthMap(depthMapCache, key, map))
+                .catch(() => {})
+            }
+            return result
+          })
+        }
+        if (useStored) {
+          return this.#withSource(url, async (source) => {
+            const map = stored ?? await readDepthMap(depthMapCache, key)
+            if (!map)
+              throw new Error('[img-auto-parallax] the stored depth map is gone.')
+            return {
+              kind: 'precompiled',
+              frame: readStored(source, map),
+            }
+          })
+        }
         // Fetch the map alongside the image.
         const depthMap = loadImage(depthUrl!)
         depthMap.catch(() => {})
@@ -1042,6 +1151,22 @@ function applyDepth(view: GpuView, result: CachedDepth): void {
     view.pipeline.update(result.depth, result.model, result.frame)
   else
     view.pipeline.setNearness(result.frame)
+}
+
+function parseCache<T extends string>(value: string | null, allowed: readonly T[]): T | null {
+  return allowed.includes(value as T)
+    ? value as T
+    : null
+}
+
+/** Resolves once the image has loaded or failed (or has nothing to load). */
+function imageSettled(img: HTMLImageElement): Promise<void> {
+  if (img.complete)
+    return Promise.resolve()
+  return new Promise((resolve) => {
+    img.addEventListener('load', () => resolve(), { once: true })
+    img.addEventListener('error', () => resolve(), { once: true })
+  })
 }
 
 /** Whether a canvas may read the pixels (drawing a cross-origin image without CORS taints it). */
