@@ -184,7 +184,7 @@ export interface PrecomputeResult {
 export async function precompute(patterns: string | string[], options: PrecomputeOptions = {}): Promise<PrecomputeResult> {
   const cwd = resolve(options.cwd ?? process.cwd())
   const suffix = options.suffix ?? '.depth.png'
-  const files: string[] = []
+  const sourcesByOutput = new Map<string, string>()
   for (const pattern of Array.isArray(patterns)
     ? patterns
     : [patterns]) {
@@ -192,11 +192,19 @@ export async function precompute(patterns: string | string[], options: Precomput
       const absolute = isAbsolute(file)
         ? file
         : join(cwd, file)
-      if (!absolute.endsWith(suffix) && /\.(?:jpe?g|png)$/i.test(extname(absolute)))
-        files.push(absolute)
+      if (absolute.endsWith(suffix) || !/\.(?:jpe?g|png)$/i.test(extname(absolute)))
+        continue
+      const output = depthMapPath(absolute, suffix)
+      const previous = sourcesByOutput.get(output)
+      if (previous && previous !== absolute) {
+        throw new Error(`[img-auto-parallax] "${relative(cwd, previous)}" and "${relative(cwd, absolute)}" both generate "${relative(cwd, output)}". Rename one image or use separate directories.`)
+      }
+      sourcesByOutput.set(output, absolute)
     }
   }
-  files.sort()
+  const files = [
+    ...sourcesByOutput.values(),
+  ].sort()
 
   const cacheFile = options.cacheFile ?? join(cwd, 'node_modules/.cache/img-auto-parallax.json')
   let cache: Record<string, string> = {}
