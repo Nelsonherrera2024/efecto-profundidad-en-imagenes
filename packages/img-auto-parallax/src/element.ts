@@ -264,7 +264,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   /** Model for this element: `auto`, a preset (`q4f16`, `q4`, `fp16`, `fp32`) or a registered name. Defaults to `configure({ model })`. */
   /**
    * A precompiled depth map (grayscale, near = bright, any size), e.g. from
-   * `img-auto-parallax precompute`. When set, no model or ONNX Runtime is loaded.
+   * `img-auto-parallax-build precompute`. When set, no model or ONNX Runtime is loaded.
    */
   get srcDepth(): string | null { return this.getAttribute('src-depth') }
   set srcDepth(value: string | null | undefined) {

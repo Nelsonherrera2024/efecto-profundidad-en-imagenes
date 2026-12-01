@@ -56,7 +56,7 @@ export interface ParallaxOptions {
   disabled?: boolean
   /**
    * A precompiled depth map (grayscale, near = bright, any size), e.g. from
-   * `img-auto-parallax precompute`. When set, no model or ONNX Runtime is loaded.
+   * `img-auto-parallax-build precompute`. When set, no model or ONNX Runtime is loaded.
    */
   srcDepth?: string | null
   /** Model for this element: a preset or a `registerModel()` name. Defaults to `configure({ model })`. */

@@ -1,6 +1,6 @@
 # img-auto-parallax
 
-> A drop-in `<img>` custom element that estimates depth on the GPU (WebGPU) and gives any photo parallax as you hover or tilt your phone. The depth models (Depth Anything V2, FastDepth) ship inside the package and run in the browser; or precompile depth maps at build time and load no model at all. Without WebGPU it is simply the image.
+> An `<img>` drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device. It estimates depth on the GPU (WebGPU) and moves the photo as you hover or tilt your phone. The depth models (Depth Anything V2, FastDepth) ship inside the package and run in the browser; or precompile depth maps at build time and load no model at all. Without WebGPU it is simply the image.
 
 - Docs and playground: https://img-auto-parallax.vercel.app
 - Source: https://github.com/antfu/img-auto-parallax
@@ -95,7 +95,7 @@ Every `<img>` attribute is forwarded to the inner image (`src`, `srcset`, `sizes
 | attribute | default | description |
 | --- | --- | --- |
 | `disabled` | `false` | Behave exactly like a plain `<img>`: no model, no GPU work. |
-| `src-depth` | — | A precompiled depth map (grayscale, near is bright), e.g. from `img-auto-parallax precompute`. When set, no model or ONNX Runtime is loaded at all. |
+| `src-depth` | — | A precompiled depth map (grayscale, near is bright), e.g. from `img-auto-parallax-build precompute`. When set, no model or ONNX Runtime is loaded at all. |
 | `model` | `depth-anything` | `depth-anything` (bundled), `midas` (64 MB, on demand), `fastdepth` (5 MB, bundled), or a `registerModel()` name. |
 | `strength` | `0.03` | Maximum displacement, as a fraction of the image height (0–0.3). |
 | `focus-depth` | `0.5` | Which depth stays still: 0 = background, 1 = foreground. |
@@ -185,10 +185,16 @@ Run the model once at build time instead of in every visitor's browser. Pages th
 ></img-auto-parallax>
 ```
 
+The build tools are a separate package, so the browser library carries no Node dependencies:
+
+```sh
+pnpm add -D img-auto-parallax-build
+```
+
 Vite plugin (runs at dev and build start, before `public/` is copied; unchanged images are skipped):
 
 ```ts
-import { depthMaps } from 'img-auto-parallax/vite'
+import { depthMaps } from 'img-auto-parallax-build/vite'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
@@ -206,10 +212,10 @@ CLI:
 
 ```sh
 # photo.jpg -> photo.depth.png, skipping images that have not changed
-npx img-auto-parallax precompute "public/images/*.jpg"
+npx img-auto-parallax-build precompute "public/images/*.jpg"
 
 # options
-npx img-auto-parallax precompute "src/**/*.png" \
+npx img-auto-parallax-build precompute "src/**/*.png" \
   --model fastdepth --resolution 392 --suffix .depth.png --force
 ```
 
@@ -217,7 +223,7 @@ Node (22+):
 
 ```ts
 import { readFile, writeFile } from 'node:fs/promises'
-import { generateDepthMap, precompute } from 'img-auto-parallax/node'
+import { generateDepthMap, precompute } from 'img-auto-parallax-build'
 
 // one image: JPEG or PNG bytes in, a grayscale PNG out
 const map = await generateDepthMap(await readFile('photo.jpg'), { resolution: 518 })

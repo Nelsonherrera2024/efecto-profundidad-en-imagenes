@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * img-auto-parallax precompute <patterns...> [--model name] [--resolution n|full] [--map-size model|full] [--levels n] [--suffix s] [--force]
+ * img-auto-parallax-build precompute <patterns...> [--model name] [--resolution n|full] [--map-size model|full] [--levels n] [--suffix s] [--force]
  */
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { precompute } from './node'
 
-const HELP = `Usage: img-auto-parallax precompute <patterns...> [options]
+const HELP = `Usage: img-auto-parallax-build precompute <patterns...> [options]
 
 Generate depth maps (photo.jpg -> photo.depth.png) for <img-auto-parallax src-depth>.
 

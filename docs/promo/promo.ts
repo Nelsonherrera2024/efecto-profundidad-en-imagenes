@@ -121,7 +121,7 @@ if (mode === 'og') {
   const head = el('div', 'og-head')
   head.append(
     el('h1', 'og-title', 'img-auto-parallax'),
-    el('p', 'og-tagline', 'A drop-in &lt;img&gt; to enable depth and parallax effect for any photo, on device.'),
+    el('p', 'og-tagline', 'An &lt;img&gt; drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device.'),
   )
   const before = el('div', 'panel')
   before.append(el('div', 'panel-head', tag('img', photo.name)))

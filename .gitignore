@@ -14,4 +14,9 @@ temp
 docs/promo/out
 
 # Copied from models/ when building the CDN bundle
-cdn/models
+packages/img-auto-parallax-cdn/models
+
+# Copied from the repo root on pack
+packages/*/LICENSE.md
+packages/img-auto-parallax/README.md
+.turbo

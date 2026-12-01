@@ -7,6 +7,6 @@ export default antfu(
     pnpm: true,
     vue: true,
     unocss: true,
-    ignores: ['models/**'],
+    ignores: ['**/models/**'],
   },
 )

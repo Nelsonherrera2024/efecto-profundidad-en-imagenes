@@ -1,0 +1,67 @@
+{
+  "name": "img-auto-parallax-build",
+  "type": "module",
+  "version": "0.1.2",
+  "description": "Build-time tools for img-auto-parallax: precompile depth maps with a Node API, a CLI and a Vite plugin",
+  "author": "Anthony Fu <anthonyfu117@hotmail.com>",
+  "license": "MIT",
+  "funding": "https://github.com/sponsors/antfu",
+  "homepage": "https://img-auto-parallax.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/antfu/img-auto-parallax.git",
+    "directory": "packages/img-auto-parallax-build"
+  },
+  "bugs": "https://github.com/antfu/img-auto-parallax/issues",
+  "keywords": [
+    "img-auto-parallax",
+    "depth",
+    "depth-map",
+    "depth-estimation",
+    "cli",
+    "vite-plugin"
+  ],
+  "sideEffects": false,
+  "exports": {
+    ".": "./dist/node.mjs",
+    "./vite": "./dist/vite.mjs",
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/node.d.mts",
+  "bin": {
+    "img-auto-parallax-build": "./dist/cli.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "cp ../../LICENSE.md . && tsdown",
+    "typecheck": "tsc"
+  },
+  "peerDependencies": {
+    "vite": ">=6"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "img-auto-parallax": "workspace:*",
+    "jpeg-js": "catalog:prod",
+    "onnxruntime-web": "catalog:prod",
+    "pngjs": "catalog:prod"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:types",
+    "@types/pngjs": "catalog:types",
+    "publint": "catalog:cli",
+    "tsdown": "catalog:cli",
+    "typescript": "catalog:cli",
+    "vite": "catalog:cli"
+  }
+}

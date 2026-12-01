@@ -1,11 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
-    ".": {
-      "project": [
-        "src/**/*.ts"
-      ]
-    },
+    ".": {},
     "docs": {
       "project": [
         "src/**/*.{ts,vue}",
@@ -16,7 +12,17 @@
         "@iconify-json/uil"
       ]
     },
-    "cdn": {
+    "packages/img-auto-parallax": {
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
+    "packages/img-auto-parallax-build": {
+      "ignoreDependencies": [
+        "img-auto-parallax"
+      ]
+    },
+    "packages/img-auto-parallax-cdn": {
       "entry": [
         "tsdown.config.ts"
       ],

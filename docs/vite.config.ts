@@ -3,10 +3,10 @@ import Vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
 import { wgslVitePlugin } from 'vgpu/client'
 import { defineConfig } from 'vite'
-import { depthMaps } from '../src/vite'
+import { depthMaps } from '../packages/img-auto-parallax-build/src/vite'
 import { code } from './plugins/code'
 
-const src = (path: string): string => fileURLToPath(new URL(`../src/${path}`, import.meta.url))
+const src = (path: string): string => fileURLToPath(new URL(`../packages/img-auto-parallax/src/${path}`, import.meta.url))
 
 export default defineConfig({
   plugins: [

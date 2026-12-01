@@ -1,12 +1,12 @@
 {
-  "extends": "../tsconfig.json",
+  "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "preserve",
     "paths": {
-      "img-auto-parallax": ["../src/index.ts"],
-      "img-auto-parallax/define": ["../src/define.ts"]
+      "img-auto-parallax": ["../packages/img-auto-parallax/src/index.ts"],
+      "img-auto-parallax/define": ["../packages/img-auto-parallax/src/define.ts"]
     },
     "types": ["@webgpu/types", "vgpu/client", "vite/client", "node"]
   },
-  "include": ["*.ts", "plugins/**/*.ts", "src/**/*.ts", "src/**/*.vue", "../src"]
+  "include": ["*.ts", "plugins/**/*.ts", "src/**/*.ts", "src/**/*.vue", "../packages/img-auto-parallax/src", "../packages/img-auto-parallax-build/src"]
 }

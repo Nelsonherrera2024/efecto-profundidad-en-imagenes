@@ -2,7 +2,7 @@
  * Node.js API: generate depth maps ahead of time, so pages can use
  * `<img-auto-parallax src-depth>` and never load a model in the browser.
  */
-import type { DepthModelOption, DepthModelSpec } from './models'
+import type { DepthModelOption, DepthModelSpec } from '../../img-auto-parallax/src/internal'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { glob, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
@@ -12,11 +12,9 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import jpeg from 'jpeg-js'
 import { PNG } from 'pngjs'
-import { depthMapPath, jointBilateralUpsample, nearnessToRgba, normalizeDepth, resizeRgba } from './depth-map'
-import { DEFAULT_MODEL, resolveModel } from './models'
-import { fitWithin, inferenceSize, MAX_COLOUR_SIDE, rgbaToNchw } from './preprocess'
+import { DEFAULT_MODEL, depthMapPath, fitWithin, inferenceSize, jointBilateralUpsample, MAX_COLOUR_SIDE, nearnessToRgba, normalizeDepth, resizeRgba, resolveModel, rgbaToNchw } from '../../img-auto-parallax/src/internal'
 
-export { depthMapPath } from './depth-map'
+export { depthMapPath } from '../../img-auto-parallax/src/internal'
 
 export interface DepthMapOptions {
   /** Model to use (default `depth-anything`). Must match what looks right for your photos. */

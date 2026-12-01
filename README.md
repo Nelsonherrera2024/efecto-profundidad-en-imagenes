@@ -1,6 +1,6 @@
 # img-auto-parallax
 
-A drop-in `<img>` that estimates depth on the GPU and gives any photo parallax as you hover or tilt your phone. Without WebGPU, it is simply the image.
+An `<img>` drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device.
 
 [![img-auto-parallax: a plain image beside the same photo with depth and parallax](https://img-auto-parallax.vercel.app/og.gif)](https://img-auto-parallax.vercel.app)
 
@@ -45,4 +45,4 @@ pnpm run ci     # lint, typecheck, knip, build, test
 
 [MIT](./LICENSE.md). 
 
-The bundled model is Apache-2.0, see [`models/NOTICE.md`](./models/NOTICE.md).
+The bundled model is Apache-2.0, see [`models/NOTICE.md`](https://github.com/antfu/img-auto-parallax/blob/main/packages/img-auto-parallax/models/NOTICE.md).

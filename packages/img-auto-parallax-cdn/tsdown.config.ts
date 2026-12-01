@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'tsdown'
 import { wgslVitePlugin } from 'vgpu/client'
 
-const root = fileURLToPath(new URL('..', import.meta.url))
+const root = fileURLToPath(new URL('../img-auto-parallax/', import.meta.url))
 const here = fileURLToPath(new URL('.', import.meta.url))
 const require = createRequire(join(root, 'package.json'))
 

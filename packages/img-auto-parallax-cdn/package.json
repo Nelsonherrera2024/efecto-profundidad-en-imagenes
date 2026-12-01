@@ -10,7 +10,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/antfu/img-auto-parallax.git",
-    "directory": "cdn"
+    "directory": "packages/img-auto-parallax-cdn"
   },
   "bugs": "https://github.com/antfu/img-auto-parallax/issues",
   "keywords": [
@@ -34,12 +34,15 @@
   ],
   "scripts": {
     "build": "tsdown",
-    "prepack": "tsdown"
+    "prepack": "cp ../../LICENSE.md . && tsdown",
+    "typecheck": "tsc"
   },
   "devDependencies": {
+    "@types/node": "catalog:types",
     "img-auto-parallax": "workspace:*",
     "onnxruntime-web": "catalog:prod",
     "tsdown": "catalog:cli",
+    "typescript": "catalog:cli",
     "vgpu": "catalog:prod"
   }
 }

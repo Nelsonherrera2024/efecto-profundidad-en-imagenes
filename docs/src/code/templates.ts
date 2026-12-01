@@ -78,7 +78,7 @@ templates.cdn = {
 
 templates['precompile.vite'] = {
   lang: 'ts',
-  code: `import { depthMaps } from 'img-auto-parallax/vite'
+  code: `import { depthMaps } from 'img-auto-parallax-build/vite'
 import { defineConfig } from 'vite'
 
 export default defineConfig({
@@ -96,17 +96,17 @@ export default defineConfig({
 templates['precompile.cli'] = {
   lang: 'bash',
   code: `# photo.jpg -> photo.depth.png, skipping images that have not changed
-npx img-auto-parallax precompute "public/images/*.jpg"
+npx img-auto-parallax-build precompute "public/images/*.jpg"
 
 # options
-npx img-auto-parallax precompute "src/**/*.png" \\
+npx img-auto-parallax-build precompute "src/**/*.png" \\
   --model fastdepth --resolution 392 --suffix .depth.png --force`,
 }
 
 templates['precompile.node'] = {
   lang: 'ts',
   code: `import { readFile, writeFile } from 'node:fs/promises'
-import { generateDepthMap, precompute } from 'img-auto-parallax/node'
+import { generateDepthMap, precompute } from 'img-auto-parallax-build'
 
 // one image: JPEG or PNG bytes in, a grayscale PNG out
 const map = await generateDepthMap(await readFile('photo.jpg'), { resolution: 518 })

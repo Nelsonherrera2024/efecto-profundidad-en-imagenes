@@ -1,0 +1,10 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      // The models are copied in from packages/img-auto-parallax.
+      "outputs": ["dist/**", "models/**"]
+    }
+  }
+}

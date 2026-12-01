@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": [
+      "@webgpu/types",
+      "vgpu/client",
+      "node"
+    ]
+  },
+  "include": [
+    "src",
+    "test",
+    "*.config.ts"
+  ]
+}

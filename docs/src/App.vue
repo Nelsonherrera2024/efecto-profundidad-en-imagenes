@@ -108,7 +108,7 @@ const steps = [
 
 const attributes = [
   ['disabled', 'false', 'Behave exactly like a plain <img>: no model, no GPU work.'],
-  ['src-depth', '—', 'A precompiled depth map (grayscale, near is bright), e.g. from `img-auto-parallax precompute`. When set, no model or ONNX Runtime is loaded at all.'],
+  ['src-depth', '—', 'A precompiled depth map (grayscale, near is bright), e.g. from `img-auto-parallax-build precompute`. When set, no model or ONNX Runtime is loaded at all.'],
   ['model', 'depth-anything', '`depth-anything` (bundled), `midas` (64 MB, on demand), `fastdepth` (5 MB, bundled), or a registerModel() name.'],
   ['strength', '0.03', 'Maximum displacement, as a fraction of the image height (0–0.3).'],
   ['focus-depth', '0.5', 'Which depth stays still: 0 = background, 1 = foreground.'],
@@ -340,7 +340,7 @@ const stylingCode = code('styling')
           img-auto-parallax
         </h1>
         <p class="text-[clamp(22px,2.4vw,30px)] text-[var(--strong)] leading-[1.3] font-light m-0 mt-5">
-          A drop-in for &lt;img&gt; that brings any photo to life, right on the device
+          An &lt;img&gt; drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device.
         </p>
         <div class="mt-8 max-w-[25rem] w-full">
           <div class="text-[15px] flex gap-2 items-center" role="tablist" aria-label="Install with">
@@ -562,7 +562,7 @@ const stylingCode = code('styling')
             Precompiled depth maps
           </h3>
           <p class="subheading mt-4">
-            Run the model once at build time instead of in every visitor's browser. Pages then load only the photo and a small PNG, with no model, ONNX Runtime or wasm.
+            Run the model once at build time instead of in every visitor's browser. Pages then load only the photo and a small PNG, with no model, ONNX Runtime or wasm. The build tools ship separately: <code>pnpm add -D img-auto-parallax-build</code>.
           </p>
         </div>
 
@@ -586,7 +586,7 @@ const stylingCode = code('styling')
             <div class="gap-1 grid content-start md:pt-2">
               <span class="label">vite</span>
               <span class="text-[17px]">at build time</span>
-              <span class="text-sm muted">img-auto-parallax/vite</span>
+              <span class="text-sm muted">img-auto-parallax-build/vite</span>
             </div>
             <div class="gap-3 grid">
               <CodeBlock filename="vite.config.ts" line-numbers :code="precompile.vite" />
@@ -601,7 +601,7 @@ const stylingCode = code('styling')
             <div class="gap-1 grid content-start md:pt-2">
               <span class="label">cli</span>
               <span class="text-[17px]">any build</span>
-              <span class="text-sm muted">npx img-auto-parallax precompute</span>
+              <span class="text-sm muted">npx img-auto-parallax-build precompute</span>
             </div>
             <CodeBlock filename="terminal" line-numbers :code="precompile.cli" />
           </div>
@@ -610,7 +610,7 @@ const stylingCode = code('styling')
             <div class="gap-1 grid content-start md:pt-2">
               <span class="label">node</span>
               <span class="text-[17px]">your own pipeline</span>
-              <span class="text-sm muted">img-auto-parallax/node · Node 22+</span>
+              <span class="text-sm muted">img-auto-parallax-build · Node 22+</span>
             </div>
             <CodeBlock filename="build.ts" line-numbers :code="precompile.node" />
           </div>

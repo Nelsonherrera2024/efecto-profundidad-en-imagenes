@@ -25,4 +25,4 @@ With a bundler, use [`img-auto-parallax`](https://www.npmjs.com/package/img-auto
 
 ## License
 
-MIT. The bundled model is Apache-2.0, see [`models/NOTICE.md`](https://github.com/antfu/img-auto-parallax/blob/main/models/NOTICE.md).
+MIT. The bundled model is Apache-2.0, see [`models/NOTICE.md`](https://github.com/antfu/img-auto-parallax/blob/main/packages/img-auto-parallax/models/NOTICE.md).

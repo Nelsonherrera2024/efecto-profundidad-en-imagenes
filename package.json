@@ -1,92 +1,29 @@
 {
-  "name": "img-auto-parallax",
+  "name": "img-auto-parallax-monorepo",
   "type": "module",
   "version": "0.1.2",
+  "private": true,
   "packageManager": "pnpm@12.18.0",
-  "description": "Drop-in <img> replacement that estimates depth on the GPU and adds a pointer/gyro parallax effect",
-  "author": "Anthony Fu <anthonyfu117@hotmail.com>",
-  "license": "MIT",
-  "funding": "https://github.com/sponsors/antfu",
-  "homepage": "https://img-auto-parallax.vercel.app",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/antfu/img-auto-parallax.git"
-  },
-  "bugs": "https://github.com/antfu/img-auto-parallax/issues",
-  "keywords": [
-    "web-component",
-    "img",
-    "parallax",
-    "depth",
-    "depth-estimation",
-    "webgpu",
-    "depth-anything"
-  ],
-  "sideEffects": [
-    "./dist/define.mjs"
-  ],
-  "exports": {
-    ".": "./dist/index.mjs",
-    "./define": "./dist/define.mjs",
-    "./types": "./dist/types.mjs",
-    "./node": "./dist/node.mjs",
-    "./vite": "./dist/vite.mjs",
-    "./models/*": "./models/*",
-    "./package.json": "./package.json"
-  },
-  "types": "./dist/index.d.mts",
-  "bin": {
-    "img-auto-parallax": "./dist/cli.mjs"
-  },
-  "files": [
-    "dist",
-    "models"
-  ],
-  "engines": {
-    "node": ">=22"
-  },
   "scripts": {
-    "build": "tsdown && pnpm -C cdn build",
+    "build": "turbo run build --filter=./packages/*",
     "dev": "pnpm -C docs dev",
     "docs:build": "pnpm -C docs build",
     "knip": "knip",
     "lint": "eslint --cache",
-    "prepack": "nr build",
     "release": "bumpp -r",
     "test": "vitest",
-    "typecheck": "tsc && pnpm -C docs typecheck",
+    "typecheck": "turbo run typecheck",
     "ci": "pnpm run lint && pnpm run typecheck && pnpm run knip && pnpm run build && pnpm run test --run"
-  },
-  "peerDependencies": {
-    "vite": ">=6"
-  },
-  "peerDependenciesMeta": {
-    "vite": {
-      "optional": true
-    }
-  },
-  "dependencies": {
-    "jpeg-js": "catalog:prod",
-    "onnxruntime-web": "catalog:prod",
-    "pngjs": "catalog:prod",
-    "vgpu": "catalog:prod"
   },
   "devDependencies": {
     "@antfu/eslint-config": "catalog:cli",
-    "@antfu/ni": "catalog:cli",
-    "@types/node": "catalog:types",
-    "@types/pngjs": "catalog:types",
     "@unocss/eslint-plugin": "catalog:cli",
-    "@webgpu/types": "catalog:types",
     "bumpp": "catalog:cli",
     "eslint": "catalog:cli",
     "eslint-plugin-format": "catalog:cli",
-    "happy-dom": "catalog:testing",
     "knip": "catalog:cli",
-    "publint": "catalog:cli",
-    "tsdown": "catalog:cli",
+    "turbo": "catalog:cli",
     "typescript": "catalog:cli",
-    "vite": "catalog:cli",
     "vitest": "catalog:testing"
   }
 }

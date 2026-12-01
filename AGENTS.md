@@ -1,7 +1,7 @@
 ## Rules that apply everywhere
 
 - Before a PR, all gates MUST pass: `pnpm run ci` (lint, typecheck, knip, build, test).
-- The library (`src/`) MUST stay framework-free; the docs (`docs/`) are a Vue app that renders it as a custom element.
+- The library (`packages/img-auto-parallax`) MUST stay framework-free and browser-only; Node build tools (API, CLI, Vite plugin) live in `packages/img-auto-parallax-build`; `packages/img-auto-parallax-cdn` is the prebundled CDN build. Tasks run through Turborepo (`turbo.json`). The docs (`docs/`) are a Vue app that renders it as a custom element.
 
 ## Docs UI (ui-sdk)
 

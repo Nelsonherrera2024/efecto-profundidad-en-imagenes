@@ -1,0 +1,63 @@
+{
+  "name": "img-auto-parallax",
+  "type": "module",
+  "version": "0.1.2",
+  "description": "An <img> drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device.",
+  "author": "Anthony Fu <anthonyfu117@hotmail.com>",
+  "license": "MIT",
+  "funding": "https://github.com/sponsors/antfu",
+  "homepage": "https://img-auto-parallax.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/antfu/img-auto-parallax.git",
+    "directory": "packages/img-auto-parallax"
+  },
+  "bugs": "https://github.com/antfu/img-auto-parallax/issues",
+  "keywords": [
+    "web-component",
+    "img",
+    "parallax",
+    "depth",
+    "depth-estimation",
+    "webgpu",
+    "depth-anything"
+  ],
+  "sideEffects": [
+    "./dist/define.mjs"
+  ],
+  "exports": {
+    ".": "./dist/index.mjs",
+    "./define": "./dist/define.mjs",
+    "./types": "./dist/types.mjs",
+    "./internal": "./dist/internal.mjs",
+    "./models/*": "./models/*",
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.mts",
+  "files": [
+    "dist",
+    "models"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "cp ../../README.md ../../LICENSE.md . && tsdown",
+    "test": "vitest",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "onnxruntime-web": "catalog:prod",
+    "vgpu": "catalog:prod"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:types",
+    "@webgpu/types": "catalog:types",
+    "happy-dom": "catalog:testing",
+    "publint": "catalog:cli",
+    "tsdown": "catalog:cli",
+    "typescript": "catalog:cli",
+    "vitest": "catalog:testing"
+  }
+}

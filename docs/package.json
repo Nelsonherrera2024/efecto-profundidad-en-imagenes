@@ -17,9 +17,12 @@
   "devDependencies": {
     "@iconify-json/ph": "catalog:docs",
     "@iconify-json/uil": "catalog:docs",
+    "@types/node": "catalog:types",
     "@vitejs/plugin-vue": "catalog:docs",
+    "@webgpu/types": "catalog:types",
     "shiki": "catalog:docs",
     "unocss": "catalog:docs",
+    "vgpu": "catalog:prod",
     "vite": "catalog:cli",
     "vite-ssg": "catalog:docs",
     "vue-tsc": "catalog:docs"
