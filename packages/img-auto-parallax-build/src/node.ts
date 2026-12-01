@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import jpeg from 'jpeg-js'
 import { PNG } from 'pngjs'
 import { DEFAULT_MODEL, depthMapPath, fitWithin, inferenceSize, jointBilateralUpsample, MAX_COLOUR_SIDE, nearnessToRgba, normalizeDepth, resizeRgba, resolveModel, rgbaToNchw } from '../../img-auto-parallax/src/internal'
+import { orientJpeg } from './jpeg-orientation'
 
 export { depthMapPath } from '../../img-auto-parallax/src/internal'
 
@@ -64,7 +65,7 @@ const sessions = new Map<string, Promise<Session>>()
 export function decodeImage(bytes: Uint8Array): DecodedImage {
   if (bytes[0] === 0xFF && bytes[1] === 0xD8) {
     const image = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxMemoryUsageInMB: 1024 })
-    return { width: image.width, height: image.height, data: image.data }
+    return orientJpeg(image)
   }
   if (bytes[0] === 0x89 && bytes[1] === 0x50) {
     const image = PNG.sync.read(Buffer.from(bytes))
@@ -206,7 +207,7 @@ export async function precompute(patterns: string | string[], options: Precomput
   catch {}
   const modelKey = String(resolveModel(options.model ?? DEFAULT_MODEL, true).url).split('/').pop()
   // Bump the format version when the map algorithm changes, so caches regenerate.
-  const settingsKey = `v2:${modelKey}:${options.resolution ?? 518}:${options.mapSize ?? 'model'}:${options.levels ?? 128}`
+  const settingsKey = `v3:${modelKey}:${options.resolution ?? 518}:${options.mapSize ?? 'model'}:${options.levels ?? 128}`
 
   const result: PrecomputeResult = { generated: [], cached: [] }
   for (const [index, file] of files.entries()) {
