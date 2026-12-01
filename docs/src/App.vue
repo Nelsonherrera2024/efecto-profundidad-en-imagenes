@@ -343,7 +343,7 @@ const stylingCode = code('styling')
 
   <main class="overflow-x-clip">
     <!-- hero: a normal framed image on the page background -->
-    <header class="hero-header mx-auto px-4 py-14 gap-10 grid grid-cols-[minmax(0,1fr)] max-w-[1320px] min-h-[calc(100svh-56px)] w-full items-center sm:px-6 lg:gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.55fr)]">
+    <header class="mx-auto px-4 py-14 gap-10 grid max-w-[1320px] min-h-[calc(100svh-56px)] w-full items-center grid-cols-[minmax(0,1fr)] sm:px-6 lg:gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.55fr)]">
       <div>
         <h1 class="text-[clamp(36px,3.9vw,56px)] text-[var(--strong)] leading-none tracking-[-0.01em] font-normal font-serif m-0 whitespace-nowrap">
           img-auto-parallax
@@ -383,6 +383,7 @@ const stylingCode = code('styling')
       </div>
 
       <figure ref="heroFigure" class="hero-figure m-0 mx-auto" :style="{ '--hero-ratio': heroRatio }" @pointerenter="heroPaused = true" @pointerleave="heroPaused = false">
+        <GyroBanner />
         <div class="panel">
           <div class="border-b border-[var(--line)] relative">
             <CodeBlock bare :code="heroTag" />
@@ -424,10 +425,6 @@ const stylingCode = code('styling')
             :aria-current="index === heroIndex"
             @click="showHero(index)"
           />
-        </div>
-        <!-- Use the space before the playground, expanding the figure if the notice needs more room. -->
-        <div class="min-h-28 flow-root -mb-28 empty:hidden">
-          <GyroBanner />
         </div>
       </figure>
     </header>
