@@ -1,9 +1,12 @@
 import type { Gpu, Surface } from 'vgpu'
-import type { ObjectFit } from './fit'
+import type { CachedDepth } from './depth-cache'
+import type { ObjectFit, ObjectPosition } from './fit'
 import type { DepthModelOption } from './models'
 import type { ParallaxPipeline } from './pipeline'
 import type { ModelSession } from './runtime'
 import { surface } from 'vgpu'
+import { estimateDepth, forgetDepth, getDepth, isDisposed } from './depth-cache'
+import { CENTRED, fitTransform, parseObjectPosition } from './fit'
 import { gyroAvailable, needsGyroPermission, prefersGyro, requestGyroPermission, subscribeGyro } from './gyro'
 import { subscribePagePointer } from './page-pointer'
 import { createParallaxPipeline } from './pipeline'
@@ -72,6 +75,14 @@ const LAYER_INDEX: Record<ParallaxLayer, 0 | 1 | 2 | 3> = {
   background: 3,
 }
 
+const OBJECT_FITS: readonly ObjectFit[] = [
+  'fill',
+  'contain',
+  'cover',
+  'none',
+  'scale-down',
+]
+
 /** Attributes forwarded verbatim to the inner `<img>`. */
 const IMG_ATTRIBUTES = [
   'src',
@@ -115,7 +126,13 @@ const STYLE = /* css */ `
     border-radius: inherit;
   }
   /* object-fit / object-position on the element apply to the image, like on <img>. */
-  img { object-fit: inherit; object-position: inherit; }
+  img {
+    object-fit: inherit;
+    object-position: inherit;
+    /* Near-instant transitions, so any change to the element's object-fit / object-position
+       (class, inline style, media query, stylesheet) fires transitionrun to redraw with. */
+    transition: object-fit 1ms allow-discrete, object-position 1ms allow-discrete;
+  }
   canvas {
     position: absolute;
     inset: 0;
@@ -182,6 +199,8 @@ export class ImgAutoParallaxElement extends HTMLElement {
   /** Model that failed for this element, so it is not retried on every scroll. */
   #failedModel: string | undefined
   #hasDepth = false
+  /** `refresh()` asked for a new estimate, not the shared result. */
+  #forceFresh = false
   #visible = false
   #releaseTimer: ReturnType<typeof setTimeout> | undefined
   #resizeObserver: ResizeObserver | undefined
@@ -191,6 +210,9 @@ export class ImgAutoParallaxElement extends HTMLElement {
   /** Where the pointer is over this image (0..1), for depth-of-field focus; null when not over it. */
   #focusUv: [number, number] | null = null
   #fit: ObjectFit = 'fill'
+  #position: ObjectPosition = CENTRED
+  /** Layout size in CSS px. */
+  #box: [number, number] = [0, 0]
 
   readonly #pointer: [number, number] = [0, 0]
   readonly #target: [number, number] = [0, 0]
@@ -221,12 +243,23 @@ export class ImgAutoParallaxElement extends HTMLElement {
     root.append(style, this.#img, this.#canvas)
 
     this.#img.addEventListener('load', () => {
-      this.#fit = readObjectFit(this)
+      this.#readLayout()
       this.dispatchEvent(new Event('load'))
       if (this.#view && this.#active)
         void this.#estimate()
     })
-    this.#img.addEventListener('error', () => this.dispatchEvent(new Event('error')))
+    this.#img.addEventListener('error', () => {
+      this.dispatchEvent(new Event('error'))
+      // `#estimate` waits for the image to settle; now it has, report the failure.
+      if (this.#view && this.#active)
+        void this.#estimate()
+    })
+    this.#img.addEventListener('transitionrun', (event) => {
+      if (event.propertyName === 'object-fit' || event.propertyName === 'object-position') {
+        this.#readLayout()
+        this.#requestRedraw()
+      }
+    })
     this.addEventListener('pointermove', this.#onPointerMove)
     this.addEventListener('pointerleave', this.#onPointerLeave)
     this.addEventListener('click', this.#onClick)
@@ -352,8 +385,14 @@ export class ImgAutoParallaxElement extends HTMLElement {
       this.#steer(x, y)
   }
 
-  /** Re-run depth estimation for the current image. */
+  /** Re-run depth estimation for the current image, bypassing the shared cache. */
   refresh(): void {
+    this.#forceFresh = true
+    this.#restart()
+  }
+
+  /** Start over with the current options (a new model or depth map). */
+  #restart(): void {
     this.#estimateToken += 1
     this.#estimatedKey = undefined
     this.#failedModel = undefined
@@ -432,7 +471,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
       case 'src-depth':
       case 'model':
         if (old !== value)
-          this.refresh()
+          this.#restart()
         break
       case 'resolution':
         if (this.#view && this.#active)
@@ -608,6 +647,14 @@ export class ImgAutoParallaxElement extends HTMLElement {
     const view = this.#view
     if (!view || !this.#active)
       return
+    // Still loading (e.g. `loading="lazy"` not yet in range, or a new `srcset` candidate):
+    // wait for `load`, so the estimate uses the source the browser actually picked
+    // and does not fetch ahead of the browser's own lazy loading.
+    if (!this.#img.complete) {
+      if (!this.#hasDepth)
+        this.#setState('loading')
+      return
+    }
     const url = this.#img.currentSrc || this.#img.src
     if (!url) {
       this.#setState('static')
@@ -628,55 +675,73 @@ export class ImgAutoParallaxElement extends HTMLElement {
     if (!this.#hasDepth)
       this.#setState('loading')
 
-    if (depthUrl) {
-      await this.#applyPrecompiled(view, url, depthUrl, stale)
-      return
-    }
-
-    let session: ModelSession
-    try {
-      session = await getModelSession(this.#modelOption)
-    }
-    catch (error) {
-      if (stale())
-        return
-      this.#estimatedKey = undefined
-      this.#failedModel = modelName
-      this.#hasDepth = false
-      this.#setState('unsupported', error)
-      return
-    }
-    // A view made for a precompiled map may live on a device the model cannot write to.
-    if (session.gpu !== view.gpu) {
-      this.#estimatedKey = undefined
-      this.#releaseView()
-      this.#sync()
-      return
-    }
-
-    try {
-      const source = await loadImage(url)
-      if (stale())
-        return
-      await session.estimate(source, { resolution }, (depth, prepared) => {
+    let session: ModelSession | undefined
+    if (!depthUrl) {
+      try {
+        session = await getModelSession(this.#modelOption)
+      }
+      catch (error) {
         if (stale())
           return
-        view.pipeline.update(depth, session.model, prepared)
-        this.#hasDepth = true
-        this.#draw(view)
+        this.#estimatedKey = undefined
+        this.#failedModel = modelName
+        this.#hasDepth = false
+        this.#setState('unsupported', error)
+        return
+      }
+      if (stale())
+        return
+      // A view made for a precompiled map may live on a device the model cannot write to.
+      if (session.gpu !== view.gpu) {
+        this.#estimatedKey = undefined
+        this.#releaseView()
+        this.#sync()
+        return
+      }
+    }
+
+    // Shared by every element showing this image, so it is estimated once.
+    const cacheKey = session
+      ? `${session.key} ${resolution} ${url}`
+      : key
+    if (this.#forceFresh) {
+      this.#forceFresh = false
+      forgetDepth(cacheKey)
+    }
+    try {
+      const result = await getDepth(cacheKey, () => {
+        if (session)
+          return this.#withSource(url, source => estimateDepth(session, source, resolution))
+        // Fetch the map alongside the image.
+        const depthMap = loadImage(depthUrl!)
+        depthMap.catch(() => {})
+        return this.#withSource(url, async source => ({
+          kind: 'precompiled',
+          frame: readPrecompiled(source, await depthMap),
+        }))
       })
+      if (stale())
+        return
+      if (isDisposed(result)) {
+        // Evicted before this element got to it: ask again.
+        this.#estimatedKey = undefined
+        return this.#estimate()
+      }
+      applyDepth(view, result)
+      this.#hasDepth = true
+      this.#draw(view)
     }
     catch (error) {
-      if (token !== this.#estimateToken)
+      if (stale())
         return
       this.#estimatedKey = undefined
       this.#hasDepth = false
-      console.warn(`[img-auto-parallax] showing a plain image for ${url}:`, error)
+      console.warn(depthUrl
+        ? `[img-auto-parallax] showing a plain image; could not use depth map ${depthUrl}:`
+        : `[img-auto-parallax] showing a plain image for ${url}:`, error)
       this.#setState('error', error)
       return
     }
-    if (stale() || !this.#hasDepth)
-      return
     if (this.disabled) {
       this.#setState('static')
     }
@@ -686,34 +751,32 @@ export class ImgAutoParallaxElement extends HTMLElement {
     }
   }
 
-  /** Use a precompiled depth map: no model, just two image decodes and an upload. */
-  async #applyPrecompiled(view: GpuView, url: string, depthUrl: string, stale: () => boolean): Promise<void> {
+  /**
+   * Run `use` on the pixels of `url`: a snapshot of the visible <img> when they are
+   * readable (same origin, or a `crossorigin` the server allowed), so the image is not
+   * downloaded twice; otherwise a CORS-enabled copy.
+   */
+  async #withSource<T>(url: string, use: (source: CanvasImageSource) => Promise<T>): Promise<T> {
+    const img = this.#img
+    let bitmap: ImageBitmap | undefined
+    if (img.complete && img.naturalWidth > 0 && (img.currentSrc || img.src) === url) {
+      try {
+        // A snapshot, so a `src` change while the estimate is queued cannot swap the pixels.
+        bitmap = await createImageBitmap(img)
+        if (!isReadable(bitmap)) {
+          bitmap.close()
+          bitmap = undefined
+        }
+      }
+      catch {
+        bitmap = undefined
+      }
+    }
     try {
-      const [source, depthMap] = await Promise.all([
-        loadImage(url),
-        loadImage(depthUrl),
-      ])
-      if (stale())
-        return
-      view.pipeline.setNearness(readPrecompiled(source, depthMap))
-      this.#hasDepth = true
-      this.#draw(view)
+      return await use(bitmap ?? await loadImage(url))
     }
-    catch (error) {
-      if (stale())
-        return
-      this.#estimatedKey = undefined
-      this.#hasDepth = false
-      console.warn(`[img-auto-parallax] showing a plain image; could not use depth map ${depthUrl}:`, error)
-      this.#setState('error', error)
-      return
-    }
-    if (this.disabled) {
-      this.#setState('static')
-    }
-    else {
-      this.#setState('ready')
-      this.#requestRedraw()
+    finally {
+      bitmap?.close()
     }
   }
 
@@ -752,10 +815,21 @@ export class ImgAutoParallaxElement extends HTMLElement {
     // Layout size, unaffected by any CSS transform on the element.
     const width = this.offsetWidth
     const height = this.offsetHeight
+    this.#box = [width, height]
     if (width > 0 && height > 0)
       view.output.resize([width, height])
-    this.#fit = readObjectFit(this)
+    this.#readLayout()
     this.#requestRedraw()
+  }
+
+  /** `object-fit` / `object-position` set on the element (they compute even though they only apply to the inner <img>). */
+  #readLayout(): void {
+    const style = getComputedStyle(this)
+    const fit = style.objectFit as ObjectFit
+    this.#fit = OBJECT_FITS.includes(fit)
+      ? fit
+      : 'fill'
+    this.#position = parseObjectPosition(style.objectPosition)
   }
 
   #draw(view: GpuView, dt = 1 / 60): void {
@@ -772,7 +846,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
       focusPoint: this.#focusUv ?? [this.#pointer[0] * 0.5 + 0.5, this.#pointer[1] * 0.5 + 0.5],
       follow: this.#follow,
       dt,
-      fit: this.#fit,
+      fit: fitTransform(this.#fit, this.#box, [this.#img.naturalWidth, this.#img.naturalHeight], this.#position),
       layer: LAYER_INDEX[this.layer],
       cutoff: this.cutoff,
     })
@@ -887,7 +961,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
 
   #onConfigChange = (): void => {
     if (this.model === null)
-      this.refresh()
+      this.#restart()
   }
 
   /** Subscribe to the shared gyro / page-pointer sources the trigger needs. */
@@ -987,25 +1061,34 @@ export class ImgAutoParallaxElement extends HTMLElement {
   }
 }
 
-const OBJECT_FITS: readonly ObjectFit[] = [
-  'fill',
-  'contain',
-  'cover',
-  'none',
-  'scale-down',
-]
+/** Hand a shared depth result to this element's pipeline. */
+function applyDepth(view: GpuView, result: CachedDepth): void {
+  if (result.kind === 'model')
+    view.pipeline.update(result.depth, result.model, result.frame)
+  else
+    view.pipeline.setNearness(result.frame)
+}
 
-/** `object-fit` set on the element itself (it computes even though it only applies to the inner <img>). */
-function readObjectFit(element: Element): ObjectFit {
-  const value = getComputedStyle(element).objectFit as ObjectFit
-  return OBJECT_FITS.includes(value)
-    ? value
-    : 'fill'
+/** Whether a canvas may read the pixels (drawing a cross-origin image without CORS taints it). */
+function isReadable(source: CanvasImageSource): boolean {
+  // A fresh canvas each time: once tainted, a canvas stays tainted.
+  const canvas = new OffscreenCanvas(1, 1)
+  const context = canvas.getContext('2d')
+  if (!context)
+    return false
+  try {
+    context.drawImage(source, 0, 0, 1, 1)
+    context.getImageData(0, 0, 1, 1)
+    return true
+  }
+  catch {
+    return false
+  }
 }
 
 /**
- * A CORS-enabled copy of an image: pixels must be readable, while the visible
- * <img> keeps the page's own loading behaviour.
+ * A CORS-enabled copy of an image, for when the visible <img> is not readable:
+ * it keeps the page's own loading behaviour (no `crossorigin` forced on it).
  */
 async function loadImage(url: string): Promise<HTMLImageElement> {
   const image = new Image()

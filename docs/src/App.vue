@@ -124,7 +124,7 @@ const attributes = [
 
 const members = [
   ['setPointer(x, y)', 'Steer it yourself, x and y in −1…1. setPointer(null) releases control.'],
-  ['refresh()', 'Re-run depth estimation for the current image.'],
+  ['refresh()', 'Re-run depth estimation for the current image. Otherwise depth is estimated once per image and shared by every element showing it.'],
   ['state', 'static · loading · ready · unsupported · error, reflected as data-state.'],
   ['parallax-ready', 'Event: depth is ready and the effect is live.'],
   ['parallax-error', 'Event: fell back to a static image; detail is { state, error }.'],
@@ -616,7 +616,7 @@ const stylingCode = code('styling')
       </div>
       <p class="muted text-[15px] leading-relaxed m-0 mb-6 max-w-[72ch]">
         Every <code>&lt;img&gt;</code> attribute is forwarded (<code>src</code>, <code>srcset</code>, <code>sizes</code>, <code>alt</code>, <code>width</code>,
-        <code>height</code>, <code>loading</code>, <code>decoding</code>, <code>crossorigin</code>, <code>referrerpolicy</code>, <code>fetchpriority</code>), and <code>object-fit</code> works too.
+        <code>height</code>, <code>loading</code>, <code>decoding</code>, <code>crossorigin</code>, <code>referrerpolicy</code>, <code>fetchpriority</code>), and <code>object-fit</code> / <code>object-position</code> work too. With <code>loading="lazy"</code>, depth waits for the browser to load the image. Same-origin images, or ones with <code>crossorigin</code>, are read from the page without a second download.
       </p>
 
       <div class="panel mb-4">

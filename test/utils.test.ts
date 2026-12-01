@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitTransform } from '../src/fit'
+import { CENTRED, fitTransform, parseObjectPosition } from '../src/fit'
 import { resolveModel } from '../src/models'
 import { fitWithin, inferenceSize, rgbaToNchw } from '../src/preprocess'
 import { dimensionToCss, easeFactor, parseEnum, parseNumber } from '../src/utils'
@@ -117,5 +117,66 @@ describe('fitTransform (object-fit)', () => {
       scale: [1, 2],
       offset: [0, -0.5],
     })
+  })
+})
+
+describe('fitTransform (object-fit sizes, object-position)', () => {
+  it('none keeps the natural size, scale-down never upscales', () => {
+    // 200×100 image centred in a 400×400 box: it spans the middle half and quarter.
+    expect(fitTransform('none', [400, 400], [200, 100])).toEqual({
+      scale: [2, 4],
+      offset: [-0.5, -1.5],
+    })
+    expect(fitTransform('scale-down', [400, 400], [200, 100])).toEqual(fitTransform('none', [400, 400], [200, 100]))
+    expect(fitTransform('scale-down', [100, 100], [400, 400])).toEqual(fitTransform('contain', [100, 100], [400, 400]))
+  })
+
+  it('object-position moves the crop', () => {
+    const position = parseObjectPosition('0% 100%')
+    // Cover, 2:1 box over a square image: the bottom half shows.
+    expect(fitTransform('cover', [800, 400], [400, 400], position)).toEqual({
+      scale: [1, 0.5],
+      offset: [0, 0.5],
+    })
+    // 10px from the left inside a 400px box, 200px image at natural size.
+    expect(fitTransform('none', [400, 400], [200, 200], parseObjectPosition('10px 0%')).offset[0]).toBeCloseTo(-10 / 200)
+  })
+})
+
+describe('parseObjectPosition', () => {
+  it('reads computed values', () => {
+    expect(parseObjectPosition('50% 50%')).toEqual(CENTRED)
+    expect(parseObjectPosition('10px 32px')).toEqual([
+      { fraction: 0, px: 10 },
+      { fraction: 0, px: 32 },
+    ])
+    expect(parseObjectPosition('calc(100% - 10px) 80%')).toEqual([
+      { fraction: 1, px: -10 },
+      { fraction: 0.8, px: 0 },
+    ])
+    expect(parseObjectPosition('calc(10% + 5px) 0px')).toEqual([
+      { fraction: 0.1, px: 5 },
+      { fraction: 0, px: 0 },
+    ])
+  })
+
+  it('reads keywords, in either order', () => {
+    expect(parseObjectPosition('right top')).toEqual([
+      { fraction: 1, px: 0 },
+      { fraction: 0, px: 0 },
+    ])
+    expect(parseObjectPosition('top right')).toEqual([
+      { fraction: 1, px: 0 },
+      { fraction: 0, px: 0 },
+    ])
+    expect(parseObjectPosition('bottom')).toEqual([
+      { fraction: 0.5, px: 0 },
+      { fraction: 1, px: 0 },
+    ])
+  })
+
+  it('falls back to centred', () => {
+    expect(parseObjectPosition('')).toEqual(CENTRED)
+    expect(parseObjectPosition('1em 2em')).toEqual(CENTRED)
   })
 })

@@ -72,7 +72,7 @@ if (getGyroPermission() === 'prompt') {
 
 ## Attributes
 
-Every `<img>` attribute is forwarded to the inner image (`src`, `srcset`, `sizes`, `alt`, `width`, `height`, `loading`, `decoding`, `crossorigin`, `referrerpolicy`, `fetchpriority`), and `object-fit` works too. Each attribute below is also a camelCase property (`focus-depth` → `focusDepth`).
+Every `<img>` attribute is forwarded to the inner image (`src`, `srcset`, `sizes`, `alt`, `width`, `height`, `loading`, `decoding`, `crossorigin`, `referrerpolicy`, `fetchpriority`), and `object-fit` / `object-position` work too, following any change to them. With `loading="lazy"`, depth is estimated once the browser loads the image. A same-origin image, or one with `crossorigin` the server allows, is read straight from the page; other images are fetched once more with CORS to read their pixels. Each attribute below is also a camelCase property (`focus-depth` → `focusDepth`).
 
 | attribute | default | description |
 | --- | --- | --- |
@@ -95,7 +95,7 @@ Every `<img>` attribute is forwarded to the inner image (`src`, `srcset`, `sizes
 ## Methods, properties and events
 
 - `setPointer(x, y)`: steer it yourself, x and y in −1…1 (use with `trigger="manual"`). `setPointer(null)` releases control.
-- `refresh()`: re-run depth estimation for the current image.
+- `refresh()`: re-run depth estimation for the current image. Depth is otherwise estimated once per image (and model and resolution) and shared by every element showing it.
 - `state`: `static` · `loading` · `ready` · `unsupported` · `error`, reflected as the `data-state` attribute.
 - `parallax-ready` event: depth is ready and the effect is live.
 - `parallax-error` event: fell back to a static image; `detail` is `{ state, error }`.

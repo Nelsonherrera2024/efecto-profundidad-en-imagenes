@@ -1,9 +1,8 @@
 import type { Buffer, Compute, Effect, Gpu, Surface, Target } from 'vgpu'
-import type { ObjectFit } from './fit'
+import type { FitTransform } from './fit'
 import type { DepthModelSpec } from './models'
 import type { PrecompiledFrame, PreparedFrame } from './preprocess'
 import { compute, effect, frame } from 'vgpu'
-import { fitTransform } from './fit'
 import closeDepthWgsl from './shaders/close-depth.wgsl'
 import fillBackgroundWgsl from './shaders/fill-background.wgsl'
 import focusWgsl from './shaders/focus.wgsl'
@@ -30,8 +29,8 @@ interface ParallaxParams {
   readonly follow: number
   /** Seconds since the previous frame, for easing the focus. */
   readonly dt: number
-  /** CSS `object-fit` of the element: how the image maps into its box. */
-  readonly fit: ObjectFit
+  /** How the image maps into the box (CSS `object-fit` / `object-position`); see `fitTransform`. */
+  readonly fit: FitTransform
   /** 0 = depth parallax, 1 = foreground cut-out, 2 = the whole image as one flat plate, 3 = filled background. */
   readonly layer: 0 | 1 | 2 | 3
   /** Nearness threshold between the foreground and background layers, 0..1. */
@@ -52,7 +51,7 @@ function bytes(view: Float32Array | Uint32Array | Uint8ClampedArray): Uint8Array
 export interface ParallaxPipeline {
   readonly hasResult: boolean
   /** Store a new depth result (still GPU-resident) together with its frame. */
-  update: (depth: Buffer, model: DepthModelSpec, prepared: PreparedFrame) => void
+  update: (depth: Buffer, model: DepthModelSpec, prepared: Omit<PreparedFrame, 'nchw'>) => void
   /** Store a precompiled nearness map (0..1, near = 1) together with its frame. */
   setNearness: (frame: PrecompiledFrame) => void
   draw: (gpu: Gpu, output: Surface | Target, params: ParallaxParams) => void
@@ -235,7 +234,7 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
     },
 
     /** Store a new depth result (still GPU-resident) together with its frame. */
-    update(depth: Buffer, model: DepthModelSpec, prepared: PreparedFrame) {
+    update(depth: Buffer, model: DepthModelSpec, prepared: Omit<PreparedFrame, 'nchw'>) {
       const count = prepared.depthSize[0] * prepared.depthSize[1]
       ensureLow(prepared.depthSize)
       setColour(prepared.rgba, prepared.colourSize)
@@ -281,7 +280,7 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
     },
 
     draw(currentGpu: Gpu, output: Surface | Target, params: ParallaxParams) {
-      const fit = fitTransform(params.fit, output.size, colourSize)
+      const fit = params.fit
       if (hasResult && params.blur > 0) {
         focuser.set({
           uniforms: {
