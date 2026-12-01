@@ -13,7 +13,8 @@ struct Uniforms {
   // object-fit: image uv = canvas uv * fit_scale + fit_offset (outside 0..1 is letterbox).
   fit_scale: vec2f,
   fit_offset: vec2f,
-  // 0 = depth parallax, 1 = only what is nearer than `cutoff`, 2 = the whole image as a flat plate.
+  // 0 = depth parallax, 1 = only what is nearer than `cutoff`, 2 = the whole image as a flat plate,
+  // 3 = only what is farther than `cutoff`, the gap filled (fill-background.wgsl).
   layer: f32,
   cutoff: f32,
 };
@@ -23,6 +24,9 @@ struct Uniforms {
 @group(0) @binding(2) var<storage, read> colour: array<u32>;
 // Eased depth-of-field focus, maintained by focus.wgsl.
 @group(0) @binding(3) var<storage, read> focus_state: array<f32>;
+// The photo with the foreground filled in, at colour resolution (level 0 of the fill pyramid).
+// Only read by layer 3; the other layers bind the colour buffer here.
+@group(0) @binding(4) var<storage, read> filled: array<u32>;
 
 const MAX_STEPS: i32 = 64;
 /** Half-width, in taps, of the background fill for revealed pixels. */
@@ -59,6 +63,27 @@ fn colour_at(texel: vec2i) -> vec3f {
     f32((packed >> 8u) & 0xffu),
     f32((packed >> 16u) & 0xffu),
   ) / 255.0;
+}
+
+fn filled_at(texel: vec2i) -> vec3f {
+  let size = vec2i(uniforms.colour_size);
+  let c = clamp(texel, vec2i(0), size - vec2i(1));
+  let packed = filled[u32(c.y) * u32(size.x) + u32(c.x)];
+  return vec3f(
+    f32(packed & 0xffu),
+    f32((packed >> 8u) & 0xffu),
+    f32((packed >> 16u) & 0xffu),
+  ) / 255.0;
+}
+
+fn filled_sample(uv: vec2f) -> vec3f {
+  let p = clamp(uv, vec2f(0.0), vec2f(1.0)) * uniforms.colour_size - vec2f(0.5);
+  let base = floor(p);
+  let f = p - base;
+  let i = vec2i(base);
+  let top = mix(filled_at(i), filled_at(i + vec2i(1, 0)), f.x);
+  let bottom = mix(filled_at(i + vec2i(0, 1)), filled_at(i + vec2i(1, 1)), f.x);
+  return mix(top, bottom, f.y);
 }
 
 fn colour_sample(uv: vec2f) -> vec3f {
@@ -185,10 +210,13 @@ fn defocused(s: vec2f, n: f32, aspect: f32) -> vec3f {
 }
 
 // Flat layers for stacking content inside a photo, like a lock-screen depth effect.
-// Both move rigidly, as one plane at the foreground's average depth, so a cut-out (1)
-// and the plate behind it (2) stay in lockstep and nothing is ever revealed or smeared.
+// Each moves rigidly as one plane. A cut-out (1) and the whole photo (2) share the
+// foreground's average depth, so they stay in lockstep and nothing is ever revealed.
+// The filled background (3) sits at the background's average depth instead: the
+// cut-out slides over it, uncovering the fill where the subject was.
 fn flat_layer(u: vec2f, o: vec2f, aspect: f32) -> vec4f {
-  let plane = (1.0 + uniforms.cutoff) * 0.5;
+  let is_background = uniforms.layer > 2.5;
+  let plane = select((1.0 + uniforms.cutoff) * 0.5, uniforms.cutoff * 0.5, is_background);
   let s = u - o * (plane - uniforms.focus);
   if (any(s < vec2f(0.0)) || any(s > vec2f(1.0))) {
     return vec4f(0.0);
@@ -200,6 +228,17 @@ fn flat_layer(u: vec2f, o: vec2f, aspect: f32) -> vec4f {
     if (alpha <= 0.0) {
       return vec4f(0.0);
     }
+  }
+  if (is_background) {
+    // Where the foreground was, the fill; elsewhere this is the photo itself.
+    var rgb = filled_sample(s);
+    if (uniforms.view > 0.5) {
+      rgb = vec3f(0.04 + 0.92 * min(n, uniforms.cutoff));
+    }
+    else if (uniforms.blur > 0.0 && n < uniforms.cutoff - 0.06) {
+      rgb = defocused(s, n, aspect);
+    }
+    return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), 1.0);
   }
   var rgb = colour_sample(s);
   if (uniforms.view > 0.5) {

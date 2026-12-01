@@ -55,10 +55,22 @@ const VIEWS: readonly ParallaxView[] = ['image', 'depth']
  * - `image` (default): the photo with depth parallax
  * - `foreground`: only what is nearer than `cutoff`, transparent elsewhere
  * - `flat`: the whole photo moving rigidly with a `foreground` copy, as the plate behind it
+ * - `background`: only what is farther than `cutoff`, the foreground filled in from
+ *   around it, moving at its own depth so a `foreground` copy slides over it
  */
-export type ParallaxLayer = 'image' | 'foreground' | 'flat'
-const LAYERS: readonly ParallaxLayer[] = ['image', 'foreground', 'flat']
-const LAYER_INDEX: Record<ParallaxLayer, 0 | 1 | 2> = { image: 0, foreground: 1, flat: 2 }
+export type ParallaxLayer = 'image' | 'foreground' | 'flat' | 'background'
+const LAYERS: readonly ParallaxLayer[] = [
+  'image',
+  'foreground',
+  'flat',
+  'background',
+]
+const LAYER_INDEX: Record<ParallaxLayer, 0 | 1 | 2 | 3> = {
+  image: 0,
+  foreground: 1,
+  flat: 2,
+  background: 3,
+}
 
 /** Attributes forwarded verbatim to the inner `<img>`. */
 const IMG_ATTRIBUTES = [
@@ -313,13 +325,14 @@ export class ImgAutoParallaxElement extends HTMLElement {
 
   /**
    * `foreground` draws only what is nearer than `cutoff`; `flat` draws the whole photo
-   * moving in lockstep with it. Stack `flat`, your content, then `foreground` to tuck
-   * content behind the subject, like a lock-screen depth effect.
+   * moving in lockstep with it; `background` draws the rest, with the foreground filled
+   * in, moving less, so the subject separates from it. Stack `flat` or `background`, your
+   * content, then `foreground` to tuck content behind the subject, like a lock-screen depth effect.
    */
   get layer(): ParallaxLayer { return parseEnum(this.getAttribute('layer'), LAYERS, DEFAULTS.layer) }
   set layer(value: ParallaxLayer) { this.setAttribute('layer', value) }
 
-  /** Nearness threshold for `layer="foreground"` (0–1, default 0.6). */
+  /** Nearness threshold between `layer="foreground"` and `layer="background"` (0–1, default 0.6). */
   get cutoff(): number { return parseNumber(this.getAttribute('cutoff'), DEFAULTS.cutoff, 0, 1) }
   set cutoff(value: number) { this.setAttribute('cutoff', String(value)) }
 

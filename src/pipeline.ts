@@ -5,6 +5,7 @@ import type { PrecompiledFrame, PreparedFrame } from './preprocess'
 import { compute, effect, frame } from 'vgpu'
 import { fitTransform } from './fit'
 import closeDepthWgsl from './shaders/close-depth.wgsl'
+import fillBackgroundWgsl from './shaders/fill-background.wgsl'
 import focusWgsl from './shaders/focus.wgsl'
 import normalizeDepthWgsl from './shaders/normalize-depth.wgsl'
 import parallaxWgsl from './shaders/parallax.wgsl'
@@ -31,9 +32,9 @@ interface ParallaxParams {
   readonly dt: number
   /** CSS `object-fit` of the element: how the image maps into its box. */
   readonly fit: ObjectFit
-  /** 0 = depth parallax, 1 = foreground cut-out, 2 = the whole image as one flat plate. */
-  readonly layer: 0 | 1 | 2
-  /** Nearness threshold for the foreground layer, 0..1. */
+  /** 0 = depth parallax, 1 = foreground cut-out, 2 = the whole image as one flat plate, 3 = filled background. */
+  readonly layer: 0 | 1 | 2 | 3
+  /** Nearness threshold between the foreground and background layers, 0..1. */
   readonly cutoff: number
 }
 
@@ -90,6 +91,12 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
   let colourBytes = 4
   let colourSize: [number, number] = [1, 1]
   let hasResult = false
+  /** The background fill pyramid (`layer: 3` only), allocated on first use. */
+  let filler: Compute | undefined
+  let pyramid: Buffer | undefined
+  let pyramidBytes = 0
+  /** The cutoff the pyramid was filled for, or undefined when it is stale. */
+  let filledCutoff: number | undefined
 
   function resize(buffer: Buffer, bytes: number, needed: number, name: string): Buffer {
     if (bytes === needed)
@@ -160,6 +167,54 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
     sharpener.dispatch(groups[0], groups[1])
   }
 
+  /** Fill the background behind everything nearer than `cutoff` (see fill-background.wgsl). */
+  function fill(cutoff: number): void {
+    filler ??= compute(gpu, fillBackgroundWgsl, { label: `${label}-fill` })
+    // Level sizes, halving down to 1×1, packed one after another.
+    const levels: { size: [number, number], offset: number }[] = []
+    let size: [number, number] = [colourSize[0], colourSize[1]]
+    let offset = 0
+    for (;;) {
+      levels.push({ size, offset })
+      offset += size[0] * size[1]
+      if (size[0] === 1 && size[1] === 1)
+        break
+      size = [
+        Math.max(1, Math.ceil(size[0] / 2)),
+        Math.max(1, Math.ceil(size[1] / 2)),
+      ]
+    }
+    if (pyramidBytes !== offset * 4) {
+      pyramid?.dispose()
+      pyramid = storage(offset * 4, 'fill')
+      pyramidBytes = offset * 4
+    }
+    const run = (mode: number, write: typeof levels[number], read: typeof levels[number]): void => {
+      filler!.set({
+        uniforms: {
+          size: write.size,
+          other_size: read.size,
+          offset: write.offset,
+          other_offset: read.offset,
+          mode,
+          // About 1 px per 512 px of the long side, like the depth closing.
+          grow: Math.max(1, Math.round(Math.max(colourSize[0], colourSize[1]) / 512)),
+          cutoff,
+        },
+        nearness,
+        colour,
+        pyramid: pyramid!,
+      })
+      filler!.dispatch(Math.ceil(write.size[0] / 8), Math.ceil(write.size[1] / 8))
+    }
+    run(0, levels[0]!, levels[0]!)
+    for (let k = 0; k + 1 < levels.length; k++)
+      run(1, levels[k + 1]!, levels[k]!)
+    for (let k = levels.length - 2; k >= 0; k--)
+      run(2, levels[k]!, levels[k + 1]!)
+    filledCutoff = cutoff
+  }
+
   function setColour(rgba: Uint8ClampedArray, size: [number, number]): void {
     const needed = size[0] * size[1] * 4
     if (colourBytes !== needed) {
@@ -170,6 +225,7 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
     colour.write(bytes(rgba))
     colourSize = size
     hasResult = true
+    filledCutoff = undefined
     snapFocus = true
   }
 
@@ -247,6 +303,8 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
         focuser.dispatch(1)
         snapFocus = false
       }
+      if (hasResult && params.layer === 3 && filledCutoff !== params.cutoff)
+        fill(params.cutoff)
       view.set({
         uniforms: {
           resolution: output.size,
@@ -266,6 +324,9 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
         nearness,
         colour,
         focus_state: focusState,
+        filled: params.layer === 3 && pyramid
+          ? pyramid
+          : colour,
       })
       frame(currentGpu, current => current.pass({ target: output }, pass => pass.draw(view)))
     },
@@ -282,6 +343,8 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
         sharpener,
       ])
         kernel.dispose()
+      filler?.dispose()
+      pyramid?.dispose()
       range.dispose()
       focusState.dispose()
       lowNearness.dispose()
