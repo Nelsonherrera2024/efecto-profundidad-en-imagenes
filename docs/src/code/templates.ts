@@ -58,6 +58,22 @@ templates['step.precompile'] = {
 <img-auto-parallax src="/sheep.jpg" src-depth="/sheep.depth.png"></img-auto-parallax>`,
 }
 
+templates.cdn = {
+  lang: 'html',
+  code: `<!-- no install, no bundler: one prebundled script -->
+<script type="module" src="https://cdn.jsdelivr.net/npm/img-auto-parallax-cdn@0.1/dist/define.mjs"></script>
+
+<img-auto-parallax src="/photo.jpg" alt="A mountain lake"></img-auto-parallax>
+
+<!-- or configure first: the same API, from dist/index.mjs -->
+<script type="module">
+  import { configure, defineImgAutoParallax } from 'https://cdn.jsdelivr.net/npm/img-auto-parallax-cdn@0.1/dist/index.mjs'
+
+  configure({ model: 'fastdepth' })
+  defineImgAutoParallax()
+</script>`,
+}
+
 // ---- precompiled depth maps ---------------------------------------------------------
 
 templates['precompile.vite'] = {

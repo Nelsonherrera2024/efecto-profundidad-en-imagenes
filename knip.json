@@ -2,11 +2,29 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "project": ["src/**/*.ts"]
+      "project": [
+        "src/**/*.ts"
+      ]
     },
     "docs": {
-      "project": ["src/**/*.{ts,vue}", "plugins/**/*.ts"],
-      "ignoreDependencies": ["@iconify-json/ph", "@iconify-json/uil"]
+      "project": [
+        "src/**/*.{ts,vue}",
+        "plugins/**/*.ts"
+      ],
+      "ignoreDependencies": [
+        "@iconify-json/ph",
+        "@iconify-json/uil"
+      ]
+    },
+    "cdn": {
+      "entry": [
+        "tsdown.config.ts"
+      ],
+      "ignoreDependencies": [
+        "img-auto-parallax",
+        "onnxruntime-web",
+        "vgpu"
+      ]
     }
   }
 }

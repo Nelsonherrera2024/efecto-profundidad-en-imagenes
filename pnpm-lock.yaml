@@ -325,6 +325,21 @@ importers:
         specifier: catalog:testing
         version: 5.1.2(@types/node@26.6.11)(happy-dom@20.14.6)(jsdom@28.1.0)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
 
+  cdn:
+    devDependencies:
+      img-auto-parallax:
+        specifier: workspace:*
+        version: link:..
+      onnxruntime-web:
+        specifier: catalog:prod
+        version: 1.31.1
+      tsdown:
+        specifier: catalog:cli
+        version: 0.23.7(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(oxc-resolver@11.24.2)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.3.14(typescript@6.0.3))
+      vgpu:
+        specifier: catalog:prod
+        version: 0.6.0
+
   docs:
     dependencies:
       '@ui-sdk/core':

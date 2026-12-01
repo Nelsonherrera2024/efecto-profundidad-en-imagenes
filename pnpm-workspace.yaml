@@ -5,6 +5,7 @@ trustPolicy: no-downgrade
 shellEmulator: true
 
 packages:
+  - cdn
   - docs
 
 allowBuilds:

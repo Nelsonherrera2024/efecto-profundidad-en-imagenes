@@ -288,6 +288,8 @@ onBeforeUnmount(() => {
   clearTimeout(heroLeaveTimer)
 })
 
+const cdn = code('cdn')
+
 const precompile = {
   html: code('precompile.html'),
   vite: code('precompile.vite'),
@@ -526,6 +528,32 @@ const stylingCode = code('styling')
           <CodeBlock :filename="step.filename" line-numbers :code="step.code" />
         </li>
       </ol>
+
+      <!-- from a CDN -->
+      <div id="cdn" class="mt-24">
+        <div class="mb-10 text-center">
+          <h3 class="heading text-[clamp(26px,3.6vw,36px)]">
+            From a CDN
+          </h3>
+          <p class="subheading mt-4">
+            No install and no bundler: <code>img-auto-parallax-cdn</code> is the same library prebundled, so one script tag gives a plain HTML page the element, models included.
+          </p>
+        </div>
+        <div class="gap-3 grid md:gap-8 md:grid-cols-[220px_minmax(0,1fr)]">
+          <div class="gap-1 grid content-start md:pt-2">
+            <span class="label">cdn</span>
+            <span class="text-[17px]">script tag</span>
+            <span class="text-sm muted">img-auto-parallax-cdn</span>
+          </div>
+          <div class="gap-3 grid">
+            <CodeBlock filename="index.html" line-numbers :code="cdn" />
+            <p class="text-sm muted leading-relaxed m-0">
+              vgpu and ONNX Runtime are bundled in. The models and ONNX Runtime's wasm sit next to the scripts on the CDN and download only when an image needs depth; with <code>src-depth</code>, never.
+              Use the full <code>dist/</code> path, so the files can find each other, and pin an exact version in production. Loading <code>index.mjs</code> and <code>define.mjs</code> from the same version shares one runtime.
+            </p>
+          </div>
+        </div>
+      </div>
 
       <!-- precompiled depth maps -->
       <div id="precompile" class="mt-24">

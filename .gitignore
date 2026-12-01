@@ -12,3 +12,6 @@ temp
 
 # Rendered promo video (docs/promo)
 docs/promo/out
+
+# Copied from models/ when building the CDN bundle
+cdn/models
