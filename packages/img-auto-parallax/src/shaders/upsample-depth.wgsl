@@ -10,7 +10,7 @@ struct Uniforms {
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var<storage, read> low: array<f32>;
-@group(0) @binding(2) var<storage, read> colour: array<u32>;
+@group(0) @binding(2) var colour: texture_2d<f32>;
 @group(0) @binding(3) var<storage, read_write> high: array<f32>;
 
 const RADIUS: i32 = 2;
@@ -21,8 +21,7 @@ const SIGMA_RANGE: f32 = 0.08;
 
 fn colour_at(p: vec2i) -> vec3f {
   let c = clamp(p, vec2i(0), vec2i(uniforms.high_size) - vec2i(1));
-  let packed = colour[u32(c.y) * uniforms.high_size.x + u32(c.x)];
-  return vec3f(f32(packed & 0xffu), f32((packed >> 8u) & 0xffu), f32((packed >> 16u) & 0xffu)) / 255.0;
+  return textureLoad(colour, c, 0).rgb;
 }
 
 @compute @workgroup_size(8, 8)
