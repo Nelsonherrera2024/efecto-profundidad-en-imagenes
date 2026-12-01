@@ -156,22 +156,28 @@ if (getGyroPermission() === 'prompt') {
 }`,
 }
 
-templates.hero = { lang: 'html', code: '<img-auto-parallax src="SLOT_src" />' }
+// `suffix` types "img" into "img-auto-parallax", as in the intro video. A marker, not
+// `SLOT_suffix`, so the tag keeps the custom element's colour while it types.
+templates.hero = {
+  lang: 'html',
+  code: '<img-auto-parallax src="SLOT_src" />',
+  markers: { suffix: '-auto-parallax' },
+}
 
 templates['lock-screen'] = {
   lang: 'html',
   code: `<div class="lock-screen">
   <img-auto-parallax src="/fern.jpg"
-    layer="flat" cutoff="SLOT_cutoff" trigger="page-hover gyro" />
+    layer="background" cutoff="SLOT_cutoff" strength="0.05" trigger="page-hover gyro" />
   <time class="clock">SLOT_time</time>
   <img-auto-parallax src="/fern.jpg"
-    layer="foreground" cutoff="SLOT_cutoff" trigger="page-hover gyro" />
+    layer="foreground" cutoff="SLOT_cutoff" strength="0.05" trigger="page-hover gyro" />
 </div>
 
 <script type="module">
   import 'img-auto-parallax/define'
-  // Same box, same trigger: both layers move together,
-  // with the pointer anywhere on the page, or the phone's tilt.
+  // Same box, same trigger: both layers follow the pointer anywhere
+  // on the page, or the phone's tilt, each at its own depth.
 </script>`,
 }
 

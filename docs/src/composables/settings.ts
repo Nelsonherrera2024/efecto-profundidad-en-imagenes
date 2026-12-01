@@ -40,7 +40,7 @@ const LIBRARY_DEFAULTS: Readonly<Settings> = {
 const DEMO = {
   idle: 'sway',
   smoothing: 300,
-  defocus: 0.2,
+  defocus: 0.4,
   refocus: true,
 } as const
 

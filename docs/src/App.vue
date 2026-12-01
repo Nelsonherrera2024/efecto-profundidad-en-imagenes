@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { DEFAULTS } from 'img-auto-parallax'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { code } from './code'
 import CodeBlock from './components/CodeBlock.vue'
 import DepthEffect from './components/DepthEffect.vue'
 import GyroBanner from './components/GyroBanner.vue'
+import LayerStack from './components/LayerStack.vue'
 import Playground from './components/Playground.vue'
 import Zoom from './components/Zoom.vue'
 import { depthFor, pageProps } from './composables/settings'
@@ -17,7 +19,7 @@ const installs = [
   { id: 'pnpm', label: 'pnpm', text: 'pnpm add img-auto-parallax' },
   { id: 'npm', label: 'npm', text: 'npm i img-auto-parallax' },
   { id: 'bun', label: 'bun', text: 'bun add img-auto-parallax' },
-  { id: 'prompt', label: 'Prompt', text: 'Read img-auto-parallax.vercel.app and add depth to the photos on my site' },
+  { id: 'prompt', label: 'prompt', text: 'Read img-auto-parallax.vercel.app and add depth to the photos on my site' },
 ] as const
 const install = ref<(typeof installs)[number]['id']>('pnpm')
 const installText = computed(() => installs.find(entry => entry.id === install.value)!.text)
@@ -140,11 +142,9 @@ const heroImages = [
   photos['tokyo-street'],
   photos.bench,
   photos['living-room'],
-  photos.umbrellas,
   photos.sheep,
+  photos.umbrellas,
 ]
-/** The hero uses the demo look as is. */
-const heroProps = pageProps
 const heroIndex = ref(0)
 const heroPaused = ref(false)
 /** Off screen the loop stops, so a resizing frame never shifts what you are reading. */
@@ -152,7 +152,64 @@ const heroInView = ref(true)
 const heroFigure = ref<HTMLElement>()
 let heroObserver: IntersectionObserver | undefined
 const gyroCode = code('gyro')
-const heroTag = computed(() => code('hero', { src: `/${heroImages[heroIndex.value]!.name}` }))
+
+// The first photo opens as a plain <img>: still and sharp. Then, as in the intro video, the tag
+// types out to <img-auto-parallax> and motion and focus ease in. Once only; times are seconds after load.
+/** Typing starts once the cross-fade has settled. */
+const TYPE_AT = 1.3
+const TYPE_FOR = 0.9
+/** Motion and focus ease in over this long once the tag is complete. */
+const LIVE_FOR = 1.7
+const SUFFIX = '-auto-parallax'
+/** Marks the caret in the highlighted tag; never shown as text. */
+const CARET = '\u2063'
+const heroClock = ref(0)
+let heroFrame = 0
+function playHero(): void {
+  cancelAnimationFrame(heroFrame)
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    heroClock.value = Infinity
+    return
+  }
+  const start = performance.now()
+  const tick = (now: number): void => {
+    heroClock.value = (now - start) / 1000
+    if (heroClock.value < TYPE_AT + TYPE_FOR + LIVE_FOR)
+      heroFrame = requestAnimationFrame(tick)
+  }
+  heroClock.value = 0
+  heroFrame = requestAnimationFrame(tick)
+}
+const heroTyped = computed(() => Math.round(Math.min(1, Math.max(0, (heroClock.value - TYPE_AT) / TYPE_FOR)) * SUFFIX.length))
+const heroLive = computed(() => heroTyped.value === SUFFIX.length)
+/** 0 = a plain image, 1 = the full effect (smootherstep). */
+const heroAmount = computed(() => {
+  const v = Math.min(1, Math.max(0, (heroClock.value - TYPE_AT - TYPE_FOR) / LIVE_FOR))
+  return v * v * v * (v * (6 * v - 15) + 10)
+})
+const heroTag = computed(() => {
+  const typing = heroClock.value > TYPE_AT - 0.4 && heroClock.value < TYPE_AT + TYPE_FOR + 0.4
+  const caret = typing && Math.floor(heroClock.value * 4) % 2 === 0
+  const tag = code('hero', {
+    suffix: SUFFIX.slice(0, heroTyped.value) + (caret ? CARET : ''),
+    src: `/${heroImages[heroIndex.value]!.name}`,
+  })
+  return {
+    html: tag.html.map(line => line.replace(CARET, '<span class="hero-caret"></span>')),
+    text: tag.text.map(line => line.replace(CARET, '')),
+  }
+})
+/** The demo look, scaled by how far the current photo has come alive. */
+function heroProps(index: number): Record<string, unknown> {
+  const amount = index === heroIndex.value
+    ? heroAmount.value
+    : 1
+  return {
+    ...pageProps,
+    strength: DEFAULTS.strength * amount,
+    defocus: pageProps.defocus * amount,
+  }
+}
 /** The frame follows the current photo's aspect ratio. */
 const heroRatio = computed(() => {
   const [width, height] = heroImages[heroIndex.value]!.size
@@ -162,12 +219,15 @@ const heroRatio = computed(() => {
 const heroLeaving = ref<number>()
 let heroLeaveTimer: ReturnType<typeof setTimeout> | undefined
 watch(heroIndex, (_, previous) => {
+  // Moving on (or picking another photo) ends the intro: every later photo is live from the start.
+  cancelAnimationFrame(heroFrame)
+  heroClock.value = Infinity
   heroLeaving.value = previous
   clearTimeout(heroLeaveTimer)
   heroLeaveTimer = setTimeout(() => (heroLeaving.value = undefined), 1000)
 })
 
-// Loop every 6 s; pause while the pointer is on the image, and for reduced motion.
+// Loop every 7 s; pause while the pointer is on the image, and for reduced motion.
 let heroTimer: ReturnType<typeof setInterval> | undefined
 function restartHero(): void {
   clearInterval(heroTimer)
@@ -176,7 +236,7 @@ function restartHero(): void {
   heroTimer = setInterval(() => {
     if (!heroPaused.value && heroInView.value && !document.hidden)
       heroIndex.value = (heroIndex.value + 1) % heroImages.length
-  }, 6000)
+  }, 7000)
 }
 function showHero(index: number): void {
   heroIndex.value = index
@@ -184,6 +244,7 @@ function showHero(index: number): void {
 }
 onMounted(() => {
   restartHero()
+  playHero()
   heroObserver = new IntersectionObserver(([entry]) => {
     heroInView.value = !!entry?.isIntersecting
   }, { threshold: 0.5 })
@@ -191,6 +252,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   clearInterval(heroTimer)
+  cancelAnimationFrame(heroFrame)
   heroObserver?.disconnect()
   clearTimeout(heroLeaveTimer)
 })
@@ -229,7 +291,7 @@ const stylingCode = code('styling')
       </div>
       <div class="ml-auto flex gap-2 items-center">
         <a :href="GITHUB" class="muted rounded-md grid h-8 w-8 transition place-items-center hover:text-[var(--text)]" aria-label="GitHub">
-          <span class="i-ph-github-logo-fill text-lg" />
+          <span class="i-uil-github text-lg" />
         </a>
       </div>
     </div>
@@ -243,7 +305,7 @@ const stylingCode = code('styling')
           img-auto-parallax
         </h1>
         <p class="text-[clamp(22px,2.4vw,30px)] text-[var(--strong)] leading-[1.3] font-light m-0 mt-5">
-          Any photo, with depth.<br>A drop-in &lt;img&gt; for the web.
+          A drop-in for &lt;img&gt; that brings any photo to life, right on the device
         </p>
         <div class="mt-8 max-w-[25rem] w-full">
           <div class="text-[15px] flex gap-2 items-center" role="tablist" aria-label="Install with">
@@ -267,19 +329,30 @@ const stylingCode = code('styling')
             <span class="min-w-0" :class="install === 'prompt' ? '' : 'font-mono text-[14px]'">{{ installText }}</span>
             <span class="muted mt-[0.3em] shrink-0 transition group-hover:text-[var(--text)]" :class="copied ? 'i-ph-check' : 'i-ph-copy'" />
           </button>
+          <div class="mt-6 flex flex-wrap gap-3">
+            <a href="#breakdown" class="button">See how it works</a>
+            <a href="#usage" class="button text-[var(--bg)] border-[var(--strong)] bg-[var(--strong)] hover:bg-[var(--text)]">
+              Install now <span class="i-ph-arrow-right" />
+            </a>
+          </div>
         </div>
       </div>
 
       <figure ref="heroFigure" class="hero-figure m-0 mx-auto" :style="{ '--hero-ratio': heroRatio }" @pointerenter="heroPaused = true" @pointerleave="heroPaused = false">
         <GyroBanner />
         <div class="panel">
-          <CodeBlock bare class="border-b border-[var(--line)]" :code="heroTag" />
+          <div class="border-b border-[var(--line)] relative">
+            <CodeBlock bare :code="heroTag" />
+            <span class="hero-status" :class="heroLive ? 'live' : ''">
+              <span class="hero-dot" />{{ heroLive ? 'live' : 'plain image' }}
+            </span>
+          </div>
           <!-- photos cross-fading in a loop; each estimates nothing (precompiled maps) -->
           <div class="hero-frame relative overflow-hidden">
             <img-auto-parallax
               v-for="(image, index) in heroImages"
               :key="image.src"
-              v-bind="heroProps"
+              v-bind="heroProps(index)"
               :src="image.src"
               :src-depth="depthFor(image.src)"
               :alt="image.alt"
@@ -296,7 +369,7 @@ const stylingCode = code('styling')
             v-for="(image, index) in heroImages"
             :key="image.src"
             type="button"
-            class="p-0 border-0 rounded-full h-1.5 cursor-pointer transition-all"
+            class="carousel-dot p-0 border-0 rounded-full h-1.5 cursor-pointer transition-all"
             :class="index === heroIndex ? 'w-5 bg-[var(--strong)]' : 'w-1.5 bg-[var(--faint)] hover:bg-[var(--muted)]'"
             :aria-label="`Show ${image.name}`"
             :aria-current="index === heroIndex"
@@ -366,6 +439,19 @@ const stylingCode = code('styling')
           </div>
         </li>
       </ol>
+    </section>
+
+    <!-- exploded view: one photo cut into depth slices -->
+    <section id="layers" class="container-page py-24 md:py-32">
+      <div class="mb-12 text-center">
+        <h2 class="heading">
+          Pulled apart
+        </h2>
+        <p class="subheading mt-4">
+          The depth map sorts every pixel from near to far. Cut into five slices and spread out, you can see how a flat photo becomes a stack.
+        </p>
+      </div>
+      <LayerStack />
     </section>
 
     <!-- lock-screen depth effect -->

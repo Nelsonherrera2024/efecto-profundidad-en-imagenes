@@ -263,7 +263,7 @@ function columnBorders(index: number): string[] {
           style="width: 100%; height: clamp(280px, 42vw, 440px); object-fit: contain; background: transparent"
         />
       </div>
-      <div class="panel-head py-2.5 border-t border-b-0 gap-3 min-h-0">
+      <div class="panel-head py-2.5 border-t border-[var(--line)] border-b-0 gap-3 min-h-0">
         <template v-if="activeDownload">
           <span class="truncate">{{ activeDownload.label }}</span>
           <span class="ml-auto flex shrink-0 gap-2 items-center">

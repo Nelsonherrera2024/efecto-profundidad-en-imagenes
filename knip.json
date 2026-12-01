@@ -6,7 +6,7 @@
     },
     "docs": {
       "project": ["src/**/*.{ts,vue}", "plugins/**/*.ts"],
-      "ignoreDependencies": ["@iconify-json/ph"]
+      "ignoreDependencies": ["@iconify-json/ph", "@iconify-json/uil"]
     }
   }
 }

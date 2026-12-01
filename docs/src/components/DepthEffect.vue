@@ -7,15 +7,17 @@ import CodeBlock from './CodeBlock.vue'
 import RangeControl from './controls/RangeControl.vue'
 
 // A lock screen whose clock sits between the photo and its own foreground:
-// two copies of one image, the top one drawing only what is nearer than `cutoff`.
+// two copies of one image: the top one draws only what is nearer than `cutoff`, the
+// bottom one the rest, with the subject filled in, so the two can drift apart.
 
 /** A fern frond in sunlight: the near leaves reach over the clock. */
 const photo = photos.fern
 
 const cutoff = ref(0.55)
 
-// Both layers have the same box, so page-hover (and tilt on phones) moves them in lockstep.
-const layerProps = { ...pageProps, trigger: 'page-hover gyro' } as const
+// Both layers have the same box and input, so page-hover (and tilt on phones) moves them together,
+// each at its own depth.
+const layerProps = { ...pageProps, trigger: 'page-hover gyro', strength: 0.05 } as const
 
 // ---- a live clock -----------------------------------------------------------------
 
@@ -37,7 +39,7 @@ const snippet = computed(() => code('lock-screen', { cutoff: cutoff.value, time:
         <div class="screen" data-no-zoom>
           <img-auto-parallax
             v-bind="layerProps"
-            layer="flat"
+            layer="background"
             :cutoff="cutoff"
             :src="photo.src"
             :src-depth="depthFor(photo.src)"
@@ -84,9 +86,9 @@ const snippet = computed(() => code('lock-screen', { cutoff: cutoff.value, time:
     <!-- how it is built -->
     <div class="gap-5 grid min-w-0 content-start">
       <ol class="muted text-[15px] leading-relaxed m-0 p-0 list-none gap-3 grid">
-        <li><span class="label label-strong mr-2">01</span>The photo with <code>layer="flat"</code>: it moves as one plate, like a wallpaper.</li>
+        <li><span class="label label-strong mr-2">01</span>The photo with <code>layer="background"</code>: everything behind <code>cutoff</code>, with the subject filled in from around it, moving as one far plate.</li>
         <li><span class="label label-strong mr-2">02</span>Your content, here the clock, stacked on top.</li>
-        <li><span class="label label-strong mr-2">03</span>The same photo again with <code>layer="foreground"</code>: only what is nearer than <code>cutoff</code> is drawn, in lockstep with the plate, so the subject overlaps the clock.</li>
+        <li><span class="label label-strong mr-2">03</span>The same photo again with <code>layer="foreground"</code>: only what is nearer than <code>cutoff</code> is drawn, as a nearer plate. It overlaps the clock and slides over the fill as you move. Need them in strict lockstep instead? Use <code>layer="flat"</code> for the plate.</li>
       </ol>
       <CodeBlock filename="lock-screen.html" line-numbers :code="snippet" />
     </div>

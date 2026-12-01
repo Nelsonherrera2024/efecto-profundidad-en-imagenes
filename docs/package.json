@@ -16,6 +16,7 @@
   },
   "devDependencies": {
     "@iconify-json/ph": "catalog:",
+    "@iconify-json/uil": "catalog:",
     "@vitejs/plugin-vue": "catalog:",
     "shiki": "catalog:",
     "unocss": "catalog:",

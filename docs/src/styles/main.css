@@ -412,6 +412,61 @@ img-auto-parallax {
   aspect-ratio: var(--hero-ratio);
 }
 
+/* A bigger, invisible hit area around each tiny dot: half the 6px gap on each side, so neighbours never overlap. */
+.carousel-dot {
+  position: relative;
+}
+
+.carousel-dot::before {
+  content: '';
+  position: absolute;
+  inset: -14px -3px;
+}
+
+/* The hero tag's status: a plain image until the tag reads <img-auto-parallax>. */
+.hero-status {
+  position: absolute;
+  top: 50%;
+  right: 46px;
+  translate: 0 -50%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 11px/1 var(--mono);
+  color: var(--muted);
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+/* Out of the way of the copy button. */
+.group:hover ~ .hero-status {
+  opacity: 0;
+}
+
+.hero-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--faint);
+  transition:
+    background 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
+.hero-status.live .hero-dot {
+  background: #00ca52;
+  box-shadow: 0 0 10px #00ca52;
+}
+
+.hero-caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 1.1em;
+  margin-left: 1px;
+  vertical-align: -0.2em;
+  background: var(--strong);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hero-figure {
     transition: none;
