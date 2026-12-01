@@ -33,6 +33,16 @@ pnpm dev        # docs + playground, using the library source
 pnpm run ci     # lint, typecheck, knip, build, test
 ```
 
+## Sponsors
+
+<p align="center">
+  <a href="https://cdn.jsdelivr.net/gh/antfu/static/sponsors.svg">
+    <img src="https://cdn.jsdelivr.net/gh/antfu/static/sponsors.svg" alt="Sponsors"/>
+  </a>
+</p>
+
 ## License
 
-[MIT](./LICENSE.md). The bundled model is Apache-2.0, see [`models/NOTICE.md`](./models/NOTICE.md).
+[MIT](./LICENSE.md). 
+
+The bundled model is Apache-2.0, see [`models/NOTICE.md`](./models/NOTICE.md).
