@@ -140,13 +140,14 @@ const snippet = computed(() => code('lock-screen', { cutoff: cutoff.value, time:
   left: 0;
   right: 0;
   text-align: center;
-  font:
-    600 92px/1 Geist,
-    system-ui,
-    sans-serif;
-  letter-spacing: -0.04em;
+  /* The page's serif (font-serif); it ships in one weight, so no faux bold. */
+  font: 400 150px/1 var(--serif);
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-  color: rgb(255 255 255 / 0.92);
+  color: rgb(255 255 255 / 0.7);
+  mix-blend-mode: luminosity;
+  /* A crisp white outline around the slightly translucent fill. */
+  -webkit-text-stroke: 1px rgb(255 255 255 / 0.8);
   text-shadow: 0 2px 24px rgb(0 0 0 / 0.25);
 }
 
