@@ -4,7 +4,7 @@ import { wgslVitePlugin } from 'vgpu/client'
 export default defineConfig([
   {
     // The browser library: the custom element and its runtime.
-    entry: ['src/index.ts', 'src/define.ts'],
+    entry: ['src/index.ts', 'src/define.ts', 'src/types.ts'],
     dts: true,
     platform: 'browser',
     fixedExtension: true,

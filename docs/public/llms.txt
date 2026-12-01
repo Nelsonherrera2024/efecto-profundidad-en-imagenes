@@ -122,6 +122,18 @@ await isSupported()
 
 Also exported: `defineImgAutoParallax(tag?)`, `ImgAutoParallaxElement`, `DEFAULTS`, `hasWebGpu()`, `registerModel()`, `listModels()`, `MODEL_PRESETS`, `DEFAULT_MODEL`, `getGyroPermission()`, `requestGyroPermission()`, `onGyroPermissionChange()`, `prefersGyro()`.
 
+Types live in `img-auto-parallax/types`, which has no runtime code, so it is safe to import anywhere (SSR, framework wrappers):
+
+```ts
+import type { ParallaxOptions } from 'img-auto-parallax/types'
+
+// every option as a camelCase property, all optional
+const options: ParallaxOptions = { strength: 0.05, trigger: 'page-hover gyro', layer: 'foreground' }
+Object.assign(document.querySelector('img-auto-parallax')!, options)
+```
+
+It also exports `ParallaxState`, `ParallaxTrigger`, `ParallaxIdle`, `ParallaxView`, `ParallaxLayer`, `ParallaxErrorDetail` (the `parallax-error` event's `detail`), `ImgAutoParallaxEventMap`, `ImgAutoParallaxElement`, `ImgAutoParallaxConfig`, `ModelProgress`, `GyroPermission` and the model types. The main entry re-exports them too.
+
 ## Styling
 
 ```css

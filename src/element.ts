@@ -4,6 +4,7 @@ import type { ObjectFit, ObjectPosition } from './fit'
 import type { DepthModelOption } from './models'
 import type { ParallaxPipeline } from './pipeline'
 import type { ModelSession } from './runtime'
+import type { ImgAutoParallaxEventMap, ParallaxErrorDetail, ParallaxIdle, ParallaxLayer, ParallaxOptions, ParallaxState, ParallaxTrigger, ParallaxView } from './types'
 import { surface } from 'vgpu'
 import { estimateDepth, forgetDepth, getDepth, isDisposed } from './depth-cache'
 import { CENTRED, fitTransform, parseObjectPosition } from './fit'
@@ -14,27 +15,6 @@ import { readPrecompiled } from './preprocess'
 import { configEvents, getDefaultModel, getModelSession, getRenderGpu, hasWebGpu, warnWebGpuUnavailable } from './runtime'
 import { clamp1, dimensionToCss, easeFactor, parseEnum, parseNumber } from './utils'
 
-/**
- * - `static`      plain image: disabled, or out of view (GPU resources released)
- * - `loading`     estimating depth for the current image (or loading the model)
- * - `ready`       parallax active
- * - `unsupported` no WebGPU, or the model failed to load: plain image
- * - `error`       this image could not be used (e.g. cross-origin without CORS): plain image
- */
-export type ParallaxState = 'static' | 'loading' | 'ready' | 'unsupported' | 'error'
-
-/**
- * What drives the parallax:
- * - `self-hover`: the pointer over this image
- * - `page-hover`: the pointer anywhere on the page, relative to this image
- * - `gyro`: device tilt
- * - `both`: self-hover and gyro
- * - `manual`: only `setPointer()`
- * - `auto` (default): gyro on touch devices, self-hover elsewhere
- *
- * Combine them with spaces, e.g. `trigger="page-hover gyro"`.
- */
-export type ParallaxTrigger = 'auto' | 'self-hover' | 'page-hover' | 'gyro' | 'both' | 'manual' | (string & {})
 type ParallaxInput = 'self-hover' | 'page-hover' | 'gyro'
 const TRIGGERS: readonly ParallaxTrigger[] = [
   'auto',
@@ -45,23 +25,10 @@ const TRIGGERS: readonly ParallaxTrigger[] = [
   'manual',
 ]
 
-/** Motion when nobody is interacting. */
-export type ParallaxIdle = 'none' | 'sway'
 const IDLES: readonly ParallaxIdle[] = ['none', 'sway']
 
-/** What the canvas shows: the photo, or the estimated depth (near = bright). */
-export type ParallaxView = 'image' | 'depth'
 const VIEWS: readonly ParallaxView[] = ['image', 'depth']
 
-/**
- * What the element draws:
- * - `image` (default): the photo with depth parallax
- * - `foreground`: only what is nearer than `cutoff`, transparent elsewhere
- * - `flat`: the whole photo moving rigidly with a `foreground` copy, as the plate behind it
- * - `background`: only what is farther than `cutoff`, the foreground filled in from
- *   around it, moving at its own depth so a `foreground` copy slides over it
- */
-export type ParallaxLayer = 'image' | 'foreground' | 'flat' | 'background'
 const LAYERS: readonly ParallaxLayer[] = [
   'image',
   'foreground',
@@ -163,12 +130,20 @@ interface GpuView {
   readonly pipeline: ParallaxPipeline
 }
 
+// Typed listeners for the element's own events (`parallax-ready`, `parallax-error`).
+// eslint-disable-next-line ts/no-unsafe-declaration-merging
+export interface ImgAutoParallaxElement {
+  addEventListener: (<K extends keyof ImgAutoParallaxEventMap>(type: K, listener: (this: ImgAutoParallaxElement, event: ImgAutoParallaxEventMap[K]) => unknown, options?: boolean | AddEventListenerOptions) => void) & ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => void)
+  removeEventListener: (<K extends keyof ImgAutoParallaxEventMap>(type: K, listener: (this: ImgAutoParallaxElement, event: ImgAutoParallaxEventMap[K]) => unknown, options?: boolean | EventListenerOptions) => void) & ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => void)
+}
+
 /**
  * `<img-auto-parallax>`: an `<img>` that estimates depth on the GPU and
  * shifts its layers with the pointer or device tilt. Falls back to the plain
  * image when disabled, without WebGPU, or when the image cannot be read.
  */
-export class ImgAutoParallaxElement extends HTMLElement {
+// eslint-disable-next-line ts/no-unsafe-declaration-merging
+export class ImgAutoParallaxElement extends HTMLElement implements Required<ParallaxOptions> {
   static readonly observedAttributes = [
     ...IMG_ATTRIBUTES,
     'disabled',
@@ -553,7 +528,7 @@ export class ImgAutoParallaxElement extends HTMLElement {
       this.dispatchEvent(new Event('parallax-ready'))
     }
     else if (state === 'error' || state === 'unsupported') {
-      this.dispatchEvent(new CustomEvent('parallax-error', {
+      this.dispatchEvent(new CustomEvent<ParallaxErrorDetail>('parallax-error', {
         detail: { state, error },
       }))
     }

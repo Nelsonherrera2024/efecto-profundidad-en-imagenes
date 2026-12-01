@@ -1,0 +1,103 @@
+// Types only: `img-auto-parallax/types` can be imported anywhere (SSR, framework
+// wrappers, config files) without loading the element or its runtime.
+
+import type { DepthModelPreset } from './models'
+
+export type { ImgAutoParallaxElement } from './element'
+export type { GyroPermission } from './gyro'
+export type { DepthModelOption, DepthModelPreset, DepthModelSpec } from './models'
+export type { ImgAutoParallaxConfig, ModelProgress } from './runtime'
+
+/**
+ * - `static`      plain image: disabled, or out of view (GPU resources released)
+ * - `loading`     estimating depth for the current image (or loading the model)
+ * - `ready`       parallax active
+ * - `unsupported` no WebGPU, or the model failed to load: plain image
+ * - `error`       this image could not be used (e.g. cross-origin without CORS): plain image
+ */
+export type ParallaxState = 'static' | 'loading' | 'ready' | 'unsupported' | 'error'
+
+/**
+ * What drives the parallax:
+ * - `self-hover`: the pointer over this image
+ * - `page-hover`: the pointer anywhere on the page, relative to this image
+ * - `gyro`: device tilt
+ * - `both`: self-hover and gyro
+ * - `manual`: only `setPointer()`
+ * - `auto` (default): gyro on touch devices, self-hover elsewhere
+ *
+ * Combine them with spaces, e.g. `trigger="page-hover gyro"`.
+ */
+export type ParallaxTrigger = 'auto' | 'self-hover' | 'page-hover' | 'gyro' | 'both' | 'manual' | (string & {})
+
+/** Motion when nobody is interacting. */
+export type ParallaxIdle = 'none' | 'sway'
+
+/** What the canvas shows: the photo, or the estimated depth (near = bright). */
+export type ParallaxView = 'image' | 'depth'
+
+/**
+ * What the element draws:
+ * - `image` (default): the photo with depth parallax
+ * - `foreground`: only what is nearer than `cutoff`, transparent elsewhere
+ * - `flat`: the whole photo moving rigidly with a `foreground` copy, as the plate behind it
+ * - `background`: only what is farther than `cutoff`, the foreground filled in from
+ *   around it, moving at its own depth so a `foreground` copy slides over it
+ */
+export type ParallaxLayer = 'image' | 'foreground' | 'flat' | 'background'
+
+/**
+ * The parallax options of `<img-auto-parallax>`, as its camelCase properties.
+ * Each is also an attribute in kebab-case (`focusDepth` → `focus-depth`).
+ * Everything is optional; leaving one out uses the default (see `DEFAULTS`).
+ */
+export interface ParallaxOptions {
+  /** Plain image when true: no model, no GPU work. */
+  disabled?: boolean
+  /**
+   * A precompiled depth map (grayscale, near = bright, any size), e.g. from
+   * `img-auto-parallax precompute`. When set, no model or ONNX Runtime is loaded.
+   */
+  srcDepth?: string | null
+  /** Model for this element: a preset or a `registerModel()` name. Defaults to `configure({ model })`. */
+  model?: DepthModelPreset | (string & {}) | null
+  /** Maximum displacement as a fraction of the image height (0–0.3, default 0.03). */
+  strength?: number
+  /** Nearness of the plane that stays still: 0 = background, 1 = foreground (default 0.5). */
+  focusDepth?: number
+  /** Easing time constant in ms; 0 follows the input immediately (default 150). */
+  smoothing?: number
+  /** Long side of the depth model input in px; higher is sharper and slower (default 518). */
+  resolution?: number
+  /** What drives the effect (default `auto`). */
+  trigger?: ParallaxTrigger
+  /** Reverse the direction of motion. */
+  invert?: boolean
+  /** Motion while nobody interacts (default `none`). */
+  idle?: ParallaxIdle
+  /** `depth` shows the estimated depth map instead of the photo (default `image`). */
+  view?: ParallaxView
+  /** Depth of field (0–1, default 0 = off). Focus follows the pointer; at rest it falls back to `focusDepth`. */
+  defocus?: number
+  /** Bring the whole image back into focus while the pointer is not over it. */
+  refocus?: boolean
+  /** Which part of the photo to draw (default `image`); stack layers for a lock-screen depth effect. */
+  layer?: ParallaxLayer
+  /** Nearness threshold between `layer="foreground"` and `layer="background"` (0–1, default 0.6). */
+  cutoff?: number
+}
+
+/** `detail` of the `parallax-error` event. */
+export interface ParallaxErrorDetail {
+  /** The state the element fell back to. */
+  state: 'unsupported' | 'error'
+  error: unknown
+}
+
+/** Events `<img-auto-parallax>` dispatches, besides the standard ones. */
+export interface ImgAutoParallaxEventMap extends HTMLElementEventMap {
+  /** Depth is ready and the effect is live. */
+  'parallax-ready': Event
+  /** Fell back to a plain image. */
+  'parallax-error': CustomEvent<ParallaxErrorDetail>
+}

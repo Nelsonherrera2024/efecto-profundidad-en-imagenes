@@ -28,6 +28,7 @@
   "exports": {
     ".": "./dist/index.mjs",
     "./define": "./dist/define.mjs",
+    "./types": "./dist/types.mjs",
     "./node": "./dist/node.mjs",
     "./vite": "./dist/vite.mjs",
     "./models/*": "./models/*",
