@@ -14,15 +14,17 @@ import { subscribePagePointer } from './page-pointer'
 import { createParallaxPipeline } from './pipeline'
 import { readPrecompiled, readStored } from './preprocess'
 import { configEvents, getDefaultModel, getDepthMapCache, getModelCache, getModelSession, getRenderGpu, hasWebGpu, warnWebGpuUnavailable } from './runtime'
+import { scrollProgress, subscribeScroll } from './scroll'
 import { DEPTH_MAP_CACHES, MODEL_CACHES, readDepthMap, writeDepthMap } from './storage'
 import { clamp1, dimensionToCss, easeFactor, parseEnum, parseNumber } from './utils'
 
-type ParallaxInput = 'self-hover' | 'page-hover' | 'gyro'
+type ParallaxInput = 'self-hover' | 'page-hover' | 'gyro' | 'scroll'
 const TRIGGERS: readonly ParallaxTrigger[] = [
   'auto',
   'self-hover',
   'page-hover',
   'gyro',
+  'scroll',
   'both',
   'manual',
 ]
@@ -186,6 +188,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #intersectionObserver: IntersectionObserver | undefined
   #unsubscribeGyro: (() => void) | undefined
   #unsubscribePage: (() => void) | undefined
+  #unsubscribeScroll: (() => void) | undefined
   /** Where the pointer is over this image (0..1), for depth-of-field focus; null when not over it. */
   #focusUv: [number, number] | null = null
   #fit: ObjectFit = 'fill'
@@ -416,10 +419,15 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#intersectionObserver = new IntersectionObserver((entries) => {
       this.#visible = entries.some(entry => entry.isIntersecting)
       clearTimeout(this.#releaseTimer)
-      if (this.#visible)
+      if (this.#visible) {
         this.#sync()
-      else
+        // Pick up the scroll position at once rather than on the next scroll.
+        if (this.#unsubscribeScroll)
+          this.#onScroll()
+      }
+      else {
         this.#releaseTimer = setTimeout(() => this.#hibernate(), RELEASE_DELAY)
+      }
     }, { rootMargin: '200px' })
     this.#intersectionObserver.observe(this)
     configEvents.addEventListener('change', this.#onConfigChange)
@@ -438,6 +446,8 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#unsubscribeGyro = undefined
     this.#unsubscribePage?.()
     this.#unsubscribePage = undefined
+    this.#unsubscribeScroll?.()
+    this.#unsubscribeScroll = undefined
     this.#visible = false
     clearTimeout(this.#releaseTimer)
     this.#stopLoop()
@@ -498,8 +508,8 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
         this.#requestRedraw()
         break
       case 'trigger':
-        this.#updateInputs()
         this.#release()
+        this.#updateInputs()
         break
       default:
         this.#requestRedraw()
@@ -569,7 +579,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     for (const token of tokens.length
       ? tokens
       : ['auto']) {
-      if (token === 'self-hover' || token === 'page-hover' || token === 'gyro') {
+      if (token === 'self-hover' || token === 'page-hover' || token === 'gyro' || token === 'scroll') {
         inputs.add(token)
       }
       else if (token === 'both') {
@@ -1050,6 +1060,9 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#engaged = false
     this.#focusUv = null
     this.#target[0] = this.#target[1] = 0
+    // With `scroll` too, a pointer that leaves hands back to the scroll position.
+    if (this.#unsubscribeScroll)
+      this.#onScroll()
     this.#requestRedraw()
   }
 
@@ -1058,7 +1071,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#restart()
   }
 
-  /** Subscribe to the shared gyro / page-pointer sources the trigger needs. */
+  /** Subscribe to the shared gyro / page-pointer / scroll sources the trigger needs. */
   #updateInputs(): void {
     const inputs = this.#inputs
     const wantGyro = this.isConnected && inputs.has('gyro') && gyroAvailable()
@@ -1081,6 +1094,29 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#unsubscribePage()
       this.#unsubscribePage = undefined
     }
+
+    const wantScroll = this.isConnected && inputs.has('scroll')
+    if (wantScroll && !this.#unsubscribeScroll) {
+      this.#unsubscribeScroll = subscribeScroll(this.#onScroll)
+      this.#onScroll()
+    }
+    else if (!wantScroll && this.#unsubscribeScroll) {
+      this.#unsubscribeScroll()
+      this.#unsubscribeScroll = undefined
+    }
+  }
+
+  // Where the image sits in the viewport: -1..1 from just past one edge to just past the other.
+  #onScroll = (): void => {
+    if (!this.#visible)
+      return
+    const rect = this.getBoundingClientRect()
+    if (!rect.width || !rect.height)
+      return
+    this.#steer(
+      scrollProgress(rect.left, rect.width, innerWidth),
+      scrollProgress(rect.top, rect.height, innerHeight),
+    )
   }
 
   // Page-wide pointer, measured from this image's centre and scaled to the viewport,

@@ -24,13 +24,14 @@ export type ParallaxState = 'static' | 'loading' | 'ready' | 'unsupported' | 'er
  * - `self-hover`: the pointer over this image
  * - `page-hover`: the pointer anywhere on the page, relative to this image
  * - `gyro`: device tilt
+ * - `scroll`: where the image sits in the viewport, so scrolling steers it
  * - `both`: self-hover and gyro
  * - `manual`: only `setPointer()`
  * - `auto` (default): gyro on touch devices, self-hover elsewhere
  *
- * Combine them with spaces, e.g. `trigger="page-hover gyro"`.
+ * Combine them with spaces, e.g. `trigger="page-hover gyro"` or `trigger="self-hover scroll"`.
  */
-export type ParallaxTrigger = 'auto' | 'self-hover' | 'page-hover' | 'gyro' | 'both' | 'manual' | (string & {})
+export type ParallaxTrigger = 'auto' | 'self-hover' | 'page-hover' | 'gyro' | 'scroll' | 'both' | 'manual' | (string & {})
 
 /** Motion when nobody is interacting. */
 export type ParallaxIdle = 'none' | 'sway'

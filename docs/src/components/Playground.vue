@@ -77,18 +77,6 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
-// The manual trigger, demonstrated: steer the image from the scroll position.
-function onScroll(): void {
-  const element = subject.value
-  if (settings.trigger !== 'manual' || !element)
-    return
-  const rect = element.getBoundingClientRect()
-  const progress = (rect.top + rect.height / 2) / innerHeight
-  element.setPointer(0, Math.max(-1, Math.min(1, (progress - 0.5) * 2)))
-}
-onMounted(() => addEventListener('scroll', onScroll, { passive: true }))
-onBeforeUnmount(() => removeEventListener('scroll', onScroll))
-
 const downloadPercent = computed(() => {
   const download = activeDownload.value
   return download?.total
@@ -130,14 +118,14 @@ const modelNote = computed(() => {
     ? 'on demand'
     : 'bundled'}`
 })
-// Short labels so six segments fit; the full value is in the tooltip.
+// Short labels so the segments fit; the full value is in the tooltip. `manual` needs your own code, so it is left out.
 const triggerOptions = ([
   ['auto', 'auto', 'gyro on touch devices, self-hover elsewhere'],
   ['self-hover', 'self', 'self-hover: the pointer over each image'],
   ['page-hover', 'page', 'page-hover: the pointer anywhere on the page'],
   ['gyro', 'gyro', 'device tilt'],
   ['both', 'both', 'self-hover and gyro'],
-  ['manual', 'manual', 'only setPointer()'],
+  ['scroll', 'scroll', 'where the image sits in the viewport'],
 ] as const).map(([value, label, title]) => ({ value, label, title }))
 const idleOptions = [
   { value: 'none' as const, label: 'none' },
@@ -278,7 +266,7 @@ function columnBorders(index: number): string[] {
           </span>
         </template>
         <template v-else>
-          <span>{{ settings.trigger === 'manual' ? 'scroll the page to steer' : settings.trigger === 'page-hover' ? 'move anywhere on the page' : 'hover the image' }}</span>
+          <span>{{ settings.trigger === 'scroll' ? 'scroll the page to steer' : settings.trigger === 'page-hover' ? 'move anywhere on the page' : 'hover the image' }}</span>
           <span class="ml-auto">{{ current.name }}</span>
         </template>
       </div>

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { CENTRED, fitTransform, parseObjectPosition } from '../src/fit'
 import { resolveModel } from '../src/models'
 import { fitWithin, inferenceSize, rgbaToNchw } from '../src/preprocess'
+import { scrollProgress } from '../src/scroll'
 import { dimensionToCss, easeFactor, parseEnum, parseNumber } from '../src/utils'
 
 describe('inferenceSize', () => {
@@ -178,5 +179,20 @@ describe('parseObjectPosition', () => {
   it('falls back to centred', () => {
     expect(parseObjectPosition('')).toEqual(CENTRED)
     expect(parseObjectPosition('1em 2em')).toEqual(CENTRED)
+  })
+})
+
+describe('scrollProgress', () => {
+  it('runs from 1 just below the viewport to -1 just above it', () => {
+    expect(scrollProgress(1000, 200, 1000)).toBe(1)
+    expect(scrollProgress(400, 200, 1000)).toBe(0)
+    expect(scrollProgress(-200, 200, 1000)).toBe(-1)
+    expect(scrollProgress(150, 200, 1000)).toBeCloseTo(-250 / 600)
+  })
+
+  it('clamps beyond the edges and handles an empty viewport', () => {
+    expect(scrollProgress(5000, 200, 1000)).toBe(1)
+    expect(scrollProgress(-5000, 200, 1000)).toBe(-1)
+    expect(scrollProgress(0, 0, 0)).toBe(0)
   })
 })
