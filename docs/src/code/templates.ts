@@ -308,7 +308,7 @@ const ATTRIBUTES = {
   'trigger': 'string',
   'idle': 'string',
   'view': 'string',
-  'invert': 'boolean',
+  'multiplier': 'string',
   'disabled': 'boolean',
   'refocus': 'boolean',
 } as const

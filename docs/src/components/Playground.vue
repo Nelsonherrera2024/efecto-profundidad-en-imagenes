@@ -342,7 +342,8 @@ function columnBorders(index: number): string[] {
           <RangeControl v-model="settings.smoothing" label="smoothing" :min="0" :max="800" :step="10" :format="{ style: 'unit', unit: 'millisecond', unitDisplay: 'narrow' }" />
           <ChoiceControl v-model="settings.trigger" label="trigger" :options="triggerOptions" />
           <ChoiceControl v-model="settings.idle" label="idle" :options="idleOptions" />
-          <SwitchControl v-model="settings.invert" label="invert" />
+          <RangeControl v-model="settings.multiplierX" label="multiplier x" :min="-2" :max="2" :step="0.25" :format="plain" />
+          <RangeControl v-model="settings.multiplierY" label="multiplier y" :min="-2" :max="2" :step="0.25" :format="plain" />
         </template>
 
         <template v-else-if="column.id === 'look'">

@@ -5,11 +5,12 @@ import type { DepthModelOption } from './models'
 import type { ParallaxPipeline } from './pipeline'
 import type { ModelSession } from './runtime'
 import type { DepthMapCache, ModelCache, StoredDepthMap } from './storage'
-import type { ImgAutoParallaxEventMap, ParallaxErrorDetail, ParallaxIdle, ParallaxLayer, ParallaxOptions, ParallaxState, ParallaxTrigger, ParallaxView } from './types'
+import type { ImgAutoParallaxEventMap, ParallaxErrorDetail, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxSource, ParallaxState, ParallaxTrigger, ParallaxView } from './types'
 import { surface } from 'vgpu'
 import { estimateDepth, forgetDepth, getDepth, hasDepth, isDisposed, readModelDepth } from './depth-cache'
 import { CENTRED, fitTransform, parseObjectPosition } from './fit'
 import { gyroAvailable, needsGyroPermission, prefersGyro, requestGyroPermission, subscribeGyro } from './gyro'
+import { parseMultiplier, resolveMultiplier, stringifyMultiplier } from './multiplier'
 import { subscribePagePointer } from './page-pointer'
 import { createParallaxPipeline } from './pipeline'
 import { readPrecompiled, readStored } from './preprocess'
@@ -160,6 +161,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     'smoothing',
     'resolution',
     'trigger',
+    'multiplier',
     'invert',
     'idle',
     'view',
@@ -198,6 +200,8 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 
   readonly #pointer: [number, number] = [0, 0]
   readonly #target: [number, number] = [0, 0]
+  /** The last input before `multiplier`, so a new multiplier applies to it at once. */
+  #input: { source: ParallaxSource, x: number, y: number } | undefined
   /** Seconds into the sway cycle this element starts at, so images on one page drift out of step. */
   readonly #swayPhase = Math.random() * 77
   /** Someone is actively steering (hovering, tilting, or `setPointer`). */
@@ -340,7 +344,18 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 
   set trigger(value: ParallaxTrigger) { this.setAttribute('trigger', value) }
 
-  /** Reverse the direction of motion. */
+  /**
+   * Scale the motion: a number for both axes, or `{ x, y }` plus overrides per input
+   * source (`hover`, `gyro`, `scroll`, `sway`, `manual`); `0` keeps an axis still.
+   * As an attribute: `multiplier="0.5"`, `multiplier="0 1"` (x y), or JSON.
+   */
+  get multiplier(): ParallaxMultiplier { return parseMultiplier(this.getAttribute('multiplier')) }
+  set multiplier(value: ParallaxMultiplier | string) { this.setAttribute('multiplier', stringifyMultiplier(value)) }
+
+  /**
+   * Reverse the direction of motion.
+   * @deprecated Use `multiplier="-1"` (or `multiplier="-1 1"` for one axis).
+   */
   get invert(): boolean { return this.hasAttribute('invert') }
   set invert(value: boolean) { this.toggleAttribute('invert', value) }
 
@@ -389,7 +404,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     if (x === null)
       this.#release()
     else
-      this.#steer(x, y)
+      this.#steer(x, y, 'manual')
   }
 
   /** Re-run depth estimation for the current image, bypassing the shared cache. */
@@ -507,6 +522,14 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
         }
         this.#requestRedraw()
         break
+      case 'invert':
+        if (value !== null)
+          warnInvertDeprecated()
+        this.#applyInput()
+        break
+      case 'multiplier':
+        this.#applyInput()
+        break
       case 'trigger':
         this.#release()
         this.#updateInputs()
@@ -621,6 +644,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#stopLoop()
       this.#releaseView()
       this.#pointer[0] = this.#pointer[1] = this.#target[0] = this.#target[1] = 0
+      this.#input = undefined
       this.#engaged = false
       this.#writePointerVars()
       this.#setState('static')
@@ -935,16 +959,13 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   }
 
   #draw(view: GpuView, dt = 1 / 60): void {
-    const sign = this.invert
-      ? -1
-      : 1
     view.pipeline.draw(view.gpu, view.output, {
-      pointer: [this.#pointer[0] * sign, this.#pointer[1] * sign],
+      pointer: this.#pointer,
       strength: this.strength,
       focus: this.focusDepth,
       depthView: this.view === 'depth',
       blur: this.defocus * this.#blur,
-      // Focus on what is under the pointer itself, regardless of `invert`.
+      // Over the image, focus on what is under the pointer itself, whatever the multiplier.
       focusPoint: this.#focusUv ?? [this.#pointer[0] * 0.5 + 0.5, this.#pointer[1] * 0.5 + 0.5],
       follow: this.#follow,
       dt,
@@ -985,8 +1006,9 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     const swaying = this.idle === 'sway' && !this.#engaged && this.#visible
     if (swaying) {
       const t = now / 1000 + this.#swayPhase
-      this.#target[0] = Math.sin(t * Math.PI * 2 / 7) * 0.6
-      this.#target[1] = Math.sin(t * Math.PI * 2 / 11) * 0.35
+      const [mx, my] = this.#factor('sway')
+      this.#target[0] = Math.sin(t * Math.PI * 2 / 7) * 0.6 * mx
+      this.#target[1] = Math.sin(t * Math.PI * 2 / 11) * 0.35 * my
     }
     const dt = this.#lastTick === undefined
       ? 1 / 60
@@ -1049,16 +1071,39 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#raf = requestAnimationFrame(this.#tick)
   }
 
-  #steer(x: number, y: number): void {
+  #steer(x: number, y: number, source: ParallaxSource): void {
     this.#engaged = true
-    this.#target[0] = clamp1(x)
-    this.#target[1] = clamp1(y)
+    this.#input = {
+      source,
+      x: clamp1(x),
+      y: clamp1(y),
+    }
+    this.#applyInput()
+  }
+
+  /** `multiplier` for one source, with the deprecated `invert` on top. */
+  #factor(source: ParallaxSource): [number, number] {
+    const [x, y] = resolveMultiplier(this.multiplier, source)
+    return this.invert
+      ? [-x, -y]
+      : [x, y]
+  }
+
+  /** Aim at the last input, scaled by the current multiplier. */
+  #applyInput(): void {
+    const input = this.#input
+    if (input) {
+      const [mx, my] = this.#factor(input.source)
+      this.#target[0] = input.x * mx
+      this.#target[1] = input.y * my
+    }
     this.#requestRedraw()
   }
 
   #release(): void {
     this.#engaged = false
     this.#focusUv = null
+    this.#input = undefined
     this.#target[0] = this.#target[1] = 0
     // With `scroll` too, a pointer that leaves hands back to the scroll position.
     if (this.#unsubscribeScroll)
@@ -1078,7 +1123,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     if (wantGyro && !this.#unsubscribeGyro) {
       this.#unsubscribeGyro = subscribeGyro((x, y) => {
         if (this.#visible)
-          this.#steer(x, y)
+          this.#steer(x, y, 'gyro')
       })
     }
     else if (!wantGyro && this.#unsubscribeGyro) {
@@ -1116,6 +1161,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#steer(
       scrollProgress(rect.left, rect.width, innerWidth),
       scrollProgress(rect.top, rect.height, innerHeight),
+      'scroll',
     )
   }
 
@@ -1136,6 +1182,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#steer(
       (point.x - (rect.left + rect.width / 2)) / Math.max(1, innerWidth / 2),
       (point.y - (rect.top + rect.height / 2)) / Math.max(1, innerHeight / 2),
+      'hover',
     )
     this.#focusUv = u >= 0 && u <= 1 && v >= 0 && v <= 1
       ? [u, v]
@@ -1153,7 +1200,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       return
     const u = (event.clientX - rect.left) / rect.width
     const v = (event.clientY - rect.top) / rect.height
-    this.#steer(u * 2 - 1, v * 2 - 1)
+    this.#steer(u * 2 - 1, v * 2 - 1, 'hover')
     this.#focusUv = [u, v]
   }
 
@@ -1243,6 +1290,14 @@ async function loadImage(url: string): Promise<HTMLImageElement> {
   image.src = url
   await image.decode()
   return image
+}
+
+let warnedInvert = false
+function warnInvertDeprecated(): void {
+  if (warnedInvert)
+    return
+  warnedInvert = true
+  console.warn('[img-auto-parallax] `invert` is deprecated: use `multiplier="-1"` (or `multiplier="-1 1"` to reverse one axis).')
 }
 
 const TRIGGER_TOKENS = new Set<string>(TRIGGERS)

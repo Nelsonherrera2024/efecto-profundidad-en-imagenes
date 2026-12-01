@@ -11,7 +11,9 @@ export interface Settings {
   resolution: number
   trigger: ParallaxTrigger
   idle: ParallaxIdle
-  invert: boolean
+  /** `multiplier` per axis; 0 keeps that axis still. */
+  multiplierX: number
+  multiplierY: number
   disabled: boolean
   defocus: number
   refocus: boolean
@@ -29,7 +31,8 @@ const LIBRARY_DEFAULTS: Readonly<Settings> = {
   resolution: DEFAULTS.resolution,
   trigger: DEFAULTS.trigger,
   idle: DEFAULTS.idle,
-  invert: false,
+  multiplierX: 1,
+  multiplierY: 1,
   disabled: false,
   defocus: DEFAULTS.defocus,
   refocus: false,
@@ -81,7 +84,8 @@ export const parallaxProps = computed(() => ({
   resolution: settings.resolution,
   trigger: settings.trigger,
   idle: settings.idle,
-  invert: settings.invert,
+  // A string rather than an object, so the prerendered attribute is meaningful too.
+  multiplier: `${settings.multiplierX} ${settings.multiplierY}`,
   disabled: settings.disabled,
   defocus: settings.defocus,
   refocus: settings.refocus,
@@ -110,7 +114,9 @@ export const changedAttributes = computed(() => {
   add('trigger', settings.trigger, LIBRARY_DEFAULTS.trigger)
   add('idle', settings.idle, LIBRARY_DEFAULTS.idle)
   add('view', settings.depthView ? 'depth' : 'image', 'image')
-  add('invert', settings.invert, false)
+  add('multiplier', settings.multiplierX === settings.multiplierY
+    ? String(settings.multiplierX)
+    : `${settings.multiplierX} ${settings.multiplierY}`, '1')
   add('disabled', settings.disabled, false)
   return out
 })

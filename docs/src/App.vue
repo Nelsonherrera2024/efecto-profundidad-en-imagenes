@@ -117,7 +117,8 @@ const attributes = [
   ['trigger', 'auto', '`self-hover` (pointer over the image), `page-hover` (pointer anywhere on the page), `gyro`, `scroll` (where the image sits in the viewport, so scrolling steers it), `both` (self-hover and gyro), `manual`, or `auto`: gyro on touch, self-hover elsewhere. Combine with spaces, e.g. `page-hover gyro` or `self-hover scroll`.'],
   ['idle', 'none', '`sway` drifts gently while nobody interacts.'],
   ['smoothing', '150', 'Easing time constant in ms. 0 follows the input immediately.'],
-  ['invert', 'false', 'Reverse the direction of motion.'],
+  ['multiplier', '1', 'Scale the motion: a number (`-1` reverses it, `0` stops it), `x y` per axis (`0 1` keeps it vertical), or JSON with overrides per input source (`hover`, `gyro`, `scroll`, `sway`, `manual`), e.g. `{"x": -1, "gyro": {"y": 2}}`. As a property it also takes the object itself.'],
+  ['invert', 'false', 'Deprecated: use `multiplier="-1"`, or `multiplier="-1 1"` for one axis.'],
   ['resolution', '518', 'Long side of the model input in px. Higher is sharper and slower.'],
   ['cache-model', 'configure()', 'Where the model this image downloads is kept across visits: `cache-api` (Cache API), `indexeddb`, or `none` (only the HTTP cache). Overrides `configure({ cacheModel })`.'],
   ['cache-depth-map', 'configure()', 'Where this image\'s estimated depth map is kept across visits: `session` (sessionStorage), `indexeddb`, or `none`. A stored map needs no model at all. Overrides `configure({ cacheDepthMap })`.'],
@@ -343,7 +344,7 @@ const stylingCode = code('styling')
 
   <main class="overflow-x-clip">
     <!-- hero: a normal framed image on the page background -->
-    <header class="mx-auto px-4 py-14 gap-10 grid max-w-[1320px] min-h-[calc(100svh-56px)] w-full items-center grid-cols-[minmax(0,1fr)] sm:px-6 lg:gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.55fr)]">
+    <header class="mx-auto px-4 py-14 gap-10 grid grid-cols-[minmax(0,1fr)] max-w-[1320px] min-h-[calc(100svh-56px)] w-full items-center sm:px-6 lg:gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.55fr)]">
       <div>
         <h1 class="text-[clamp(36px,3.9vw,56px)] text-[var(--strong)] leading-none tracking-[-0.01em] font-normal font-serif m-0 whitespace-nowrap">
           img-auto-parallax

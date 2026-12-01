@@ -33,6 +33,43 @@ export type ParallaxState = 'static' | 'loading' | 'ready' | 'unsupported' | 'er
  */
 export type ParallaxTrigger = 'auto' | 'self-hover' | 'page-hover' | 'gyro' | 'scroll' | 'both' | 'manual' | (string & {})
 
+/**
+ * Where a movement comes from, for per-source `multiplier`s:
+ * - `hover`: the pointer (`self-hover` and `page-hover`)
+ * - `gyro`: device tilt
+ * - `scroll`: the scroll position (`trigger="scroll"`)
+ * - `sway`: the idle drift (`idle="sway"`)
+ * - `manual`: `setPointer()`
+ */
+export type ParallaxSource = 'hover' | 'gyro' | 'scroll' | 'sway' | 'manual'
+
+/** A factor per axis; a missing axis falls back (to the base value, then 1). */
+export interface ParallaxAxes {
+  x?: number
+  y?: number
+}
+
+/**
+ * Base factors for both axes, plus overrides per input source. A source's own
+ * axes win, axis by axis, over the base `x` / `y`; a number sets both.
+ *
+ * @example { x: 0 } // vertical motion only, from every source
+ * @example { x: -1, gyro: { x: 1, y: 2 } } // mirror x, except for tilt, which also moves twice as much vertically
+ */
+export interface ParallaxMultiplierOptions extends ParallaxAxes {
+  hover?: number | ParallaxAxes
+  gyro?: number | ParallaxAxes
+  scroll?: number | ParallaxAxes
+  sway?: number | ParallaxAxes
+  manual?: number | ParallaxAxes
+}
+
+/**
+ * Scales the motion: a number for both axes (`-1` reverses it, `0` stops it), or
+ * per axis and per input source. `0` on an axis keeps it still.
+ */
+export type ParallaxMultiplier = number | ParallaxMultiplierOptions
+
 /** Motion when nobody is interacting. */
 export type ParallaxIdle = 'none' | 'sway'
 
@@ -74,7 +111,15 @@ export interface ParallaxOptions {
   resolution?: number
   /** What drives the effect (default `auto`). */
   trigger?: ParallaxTrigger
-  /** Reverse the direction of motion. */
+  /**
+   * Scale the motion per axis and per input source (default 1), e.g. `0.5`,
+   * `{ x: 0 }` for vertical motion only, or `{ gyro: { x: -1 } }`.
+   */
+  multiplier?: ParallaxMultiplier
+  /**
+   * Reverse the direction of motion.
+   * @deprecated Use `multiplier: -1` (or `{ x: -1 }` for one axis).
+   */
   invert?: boolean
   /** Motion while nobody interacts (default `none`). */
   idle?: ParallaxIdle

@@ -18,7 +18,7 @@ const COPIED = [
   'smoothing',
   'resolution',
   'view',
-  'invert',
+  'multiplier',
   'idle',
 ] as const
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CENTRED, fitTransform, parseObjectPosition } from '../src/fit'
 import { resolveModel } from '../src/models'
+import { parseMultiplier, resolveMultiplier, stringifyMultiplier } from '../src/multiplier'
 import { fitWithin, inferenceSize, rgbaToNchw } from '../src/preprocess'
 import { scrollProgress } from '../src/scroll'
 import { dimensionToCss, easeFactor, parseEnum, parseNumber } from '../src/utils'
@@ -194,5 +195,58 @@ describe('scrollProgress', () => {
     expect(scrollProgress(5000, 200, 1000)).toBe(1)
     expect(scrollProgress(-5000, 200, 1000)).toBe(-1)
     expect(scrollProgress(0, 0, 0)).toBe(0)
+  })
+})
+
+describe('multiplier', () => {
+  it('parses numbers, x y pairs and JSON', () => {
+    expect(parseMultiplier(null)).toBe(1)
+    expect(parseMultiplier(' ')).toBe(1)
+    expect(parseMultiplier('0.5')).toBe(0.5)
+    expect(parseMultiplier('-1 1')).toEqual({ x: -1, y: 1 })
+    expect(parseMultiplier('0, 2')).toEqual({ x: 0, y: 2 })
+    expect(parseMultiplier('{"x":0,"gyro":{"y":2},"scroll":-1,"nope":3}')).toEqual({
+      x: 0,
+      gyro: { y: 2 },
+      scroll: -1,
+    })
+  })
+
+  it('falls back to 1 for anything else', () => {
+    expect(parseMultiplier('fast')).toBe(1)
+    expect(parseMultiplier('1 2 3')).toBe(1)
+    expect(parseMultiplier('1 x')).toBe(1)
+    expect(parseMultiplier('[1, 2]')).toBe(1)
+    expect(parseMultiplier('{"x":"0"}')).toEqual({})
+  })
+
+  it('round-trips through the attribute', () => {
+    for (const value of [
+      0.5,
+      { x: 0, y: 1 },
+      { x: -1 },
+      {
+        y: 2,
+        hover: { x: 0 },
+      },
+    ])
+      expect(parseMultiplier(stringifyMultiplier(value))).toEqual(value)
+    expect(stringifyMultiplier({ x: -1, y: 1 })).toBe('-1 1')
+    expect(stringifyMultiplier('0 1')).toBe('0 1')
+  })
+
+  it('resolves per source, axis by axis', () => {
+    expect(resolveMultiplier(1, 'gyro')).toEqual([1, 1])
+    expect(resolveMultiplier(-0.5, 'hover')).toEqual([-0.5, -0.5])
+    expect(resolveMultiplier({ x: 0 }, 'scroll')).toEqual([0, 1])
+    const value = {
+      x: -1,
+      y: 2,
+      gyro: { x: 1 },
+      sway: 0,
+    }
+    expect(resolveMultiplier(value, 'gyro')).toEqual([1, 2])
+    expect(resolveMultiplier(value, 'sway')).toEqual([0, 0])
+    expect(resolveMultiplier(value, 'manual')).toEqual([-1, 2])
   })
 })
