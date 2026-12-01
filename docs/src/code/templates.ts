@@ -188,6 +188,22 @@ preload()
 // true once depth works on this device
 await isSupported()` }
 
+templates.multiplier = { lang: 'html', code: `<!-- attributes are strings: a number or "x y" -->
+<img-auto-parallax multiplier="0 1">
+</img-auto-parallax>
+
+<!-- JSON: single quotes outside, strict inside -->
+<img-auto-parallax
+  id="photo"
+  multiplier='{"x": -1, "gyro": {"y": 2}}'
+></img-auto-parallax>
+
+<script type="module">
+  // or set the property: an object, no JSON
+  const image = document.getElementById('photo')
+  image.multiplier = { x: -1, gyro: { y: 2 } }
+</script>` }
+
 templates.styling = { lang: 'css', code: `img-auto-parallax {
   width: 100%;
   aspect-ratio: 4 / 3;

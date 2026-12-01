@@ -104,7 +104,7 @@ Every `<img>` attribute is forwarded to the inner image (`src`, `srcset`, `sizes
 | `trigger` | `auto` | `self-hover` (pointer over the image), `page-hover` (pointer anywhere on the page), `gyro`, `scroll` (where the image sits in the viewport, so scrolling steers it), `both` (self-hover and gyro), `manual`, or `auto`: gyro on touch, self-hover elsewhere. Combine with spaces, e.g. `page-hover gyro` or `self-hover scroll`. |
 | `idle` | `none` | `sway` drifts gently while nobody interacts. |
 | `smoothing` | `150` | Easing time constant in ms. 0 follows the input immediately. |
-| `multiplier` | `1` | Scale the motion: a number (`-1` reverses it, `0` stops it), `x y` per axis (`0 1` keeps it vertical), or JSON with overrides per input source (`hover`, `gyro`, `scroll`, `sway`, `manual`), e.g. `{"x": -1, "gyro": {"y": 2}}`. A source's axes override the base `x` / `y`, which default to 1. As a property it also takes the object itself: `el.multiplier = { x: 0 }`. |
+| `multiplier` | `1` | Scale the motion: a number (`-1` reverses it, `0` stops it), `x y` per axis (`0 1` keeps it vertical), or JSON with overrides per input source (`hover`, `gyro`, `scroll`, `sway`, `manual`), e.g. `{"x": -1, "gyro": {"y": 2}}`. A source's axes override the base `x` / `y`, which default to 1. As a property it also takes the object itself: `el.multiplier = { x: 0 }`. See [Passing `multiplier`](#passing-multiplier). |
 | `invert` | `false` | Deprecated: use `multiplier="-1"`, or `multiplier="-1 1"` for one axis. |
 | `resolution` | `518` | Long side of the model input in px. Higher is sharper and slower. |
 | `cache-model` | `configure()` | Where the model this element downloads is kept across visits: `cache-api` (Cache API), `indexeddb`, or `none` (only the HTTP cache). Overrides `configure({ cacheModel })`. |
@@ -112,6 +112,27 @@ Every `<img>` attribute is forwarded to the inner image (`src`, `srcset`, `sizes
 | `view` | `image` | `depth` shows the depth map (near is bright), still with parallax. |
 | `layer` | `image` | `foreground` draws only what is nearer than `cutoff`, transparent elsewhere. `background` draws the rest, with the foreground filled in. `flat` draws the whole photo moving rigidly with a `foreground` copy. |
 | `cutoff` | `0.6` | Nearness threshold (0–1) between `layer="foreground"` and `layer="background"`. |
+
+### Passing `multiplier`
+
+HTML attributes are strings, so the attribute takes a number (`multiplier="0.5"`), an `x y` pair (`multiplier="0 1"`), or JSON. Single-quote the attribute so the JSON's double quotes need no escaping, and keep it strict JSON (quoted keys, no trailing commas); invalid input means `1`.
+
+```html
+<img-auto-parallax src="/photo.jpg" multiplier='{"x": -1, "gyro": {"y": 2}}'></img-auto-parallax>
+```
+
+Or set the property to an object, no JSON involved. The element writes it back to the attribute, so both stay in sync:
+
+```js
+image.multiplier = { x: -1, gyro: { y: 2 } }
+```
+
+In frameworks, whether an object reaches the property depends on how the framework treats custom elements:
+
+- Vue: `:multiplier="{ x: 0 }"` sets the property. During SSR or prerendering it becomes an attribute (`[object Object]`), so pass a string there, e.g. `multiplier="0 1"`.
+- React 19: `multiplier={{ x: 0 }}` sets the property. React 18 stringifies it into the attribute: pass `JSON.stringify(...)` or set it through a ref.
+- Svelte 5: `multiplier={obj}` sets the property.
+- Lit: `.multiplier=${obj}` (the `.` prefix binds the property).
 
 ## Methods, properties and events
 

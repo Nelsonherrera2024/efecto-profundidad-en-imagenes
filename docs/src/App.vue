@@ -117,7 +117,7 @@ const attributes = [
   ['trigger', 'auto', '`self-hover` (pointer over the image), `page-hover` (pointer anywhere on the page), `gyro`, `scroll` (where the image sits in the viewport, so scrolling steers it), `both` (self-hover and gyro), `manual`, or `auto`: gyro on touch, self-hover elsewhere. Combine with spaces, e.g. `page-hover gyro` or `self-hover scroll`.'],
   ['idle', 'none', '`sway` drifts gently while nobody interacts.'],
   ['smoothing', '150', 'Easing time constant in ms. 0 follows the input immediately.'],
-  ['multiplier', '1', 'Scale the motion: a number (`-1` reverses it, `0` stops it), `x y` per axis (`0 1` keeps it vertical), or JSON with overrides per input source (`hover`, `gyro`, `scroll`, `sway`, `manual`), e.g. `{"x": -1, "gyro": {"y": 2}}`. As a property it also takes the object itself.'],
+  ['multiplier', '1', 'Scale the motion: a number (`-1` reverses it, `0` stops it), `x y` per axis (`0 1` keeps it vertical), or JSON with overrides per input source (`hover`, `gyro`, `scroll`, `sway`, `manual`), e.g. `multiplier=\'{"x": -1, "gyro": {"y": 2}}\'` (single-quote the attribute, strict JSON; invalid means 1). The property takes the object itself: Vue, Svelte 5, React 19 and Lit (`.multiplier`) pass it as-is; in React 18 use `JSON.stringify` or a ref. See multiplier.html below.'],
   ['invert', 'false', 'Deprecated: use `multiplier="-1"`, or `multiplier="-1 1"` for one axis.'],
   ['resolution', '518', 'Long side of the model input in px. Higher is sharper and slower.'],
   ['cache-model', 'configure()', 'Where the model this image downloads is kept across visits: `cache-api` (Cache API), `indexeddb`, or `none` (only the HTTP cache). Overrides `configure({ cacheModel })`.'],
@@ -320,6 +320,7 @@ const perf = {
 const configureCode = code('configure')
 
 const stylingCode = code('styling')
+const multiplierCode = code('multiplier')
 </script>
 
 <template>
@@ -778,6 +779,7 @@ const stylingCode = code('styling')
         <div class="gap-4 grid content-start">
           <CodeBlock filename="configure.ts" line-numbers :code="configureCode" />
           <CodeBlock filename="style.css" line-numbers :code="stylingCode" />
+          <CodeBlock filename="multiplier.html" line-numbers :code="multiplierCode" />
         </div>
       </div>
     </section>
