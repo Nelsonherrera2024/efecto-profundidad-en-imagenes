@@ -246,6 +246,9 @@ catalogs:
     happy-dom:
       specifier: ^20.0.0
       version: 20.14.6
+    playwright-core:
+      specifier: 1.64.0
+      version: 1.64.0
     vitest:
       specifier: ^5.1.0
       version: 5.1.2
@@ -322,6 +325,9 @@ importers:
       '@webgpu/types':
         specifier: catalog:types
         version: 0.1.74
+      playwright-core:
+        specifier: catalog:testing
+        version: 1.64.0
       shiki:
         specifier: catalog:docs
         version: 4.6.0
@@ -337,6 +343,9 @@ importers:
       vite-ssg:
         specifier: catalog:docs
         version: 28.3.0(prettier@3.10.1)(unhead@2.1.19)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))(vue@3.5.46(typescript@6.0.3))
+      vitest:
+        specifier: catalog:testing
+        version: 5.1.2(@types/node@26.6.11)(happy-dom@20.14.6)(jsdom@28.1.0)(vite@8.4.0(@types/node@26.6.11)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
       vue-tsc:
         specifier: catalog:docs
         version: 3.3.14(typescript@6.0.3)
@@ -3115,6 +3124,11 @@ packages:
 
   platform@1.3.6:
     resolution: {integrity: sha512-fnWVljUchTro6RiCFvCXBbNhJc2NijN7oIQxbwsyL0buWJPG85v81ehlHI9fXrJsMNgTofEoWIQeClKpgxFLrg==}
+
+  playwright-core@1.64.0:
+    resolution: {integrity: sha512-T9r+MZkTECl2+oUcZ26YgZzTrYidTsIhYYkJix+6iDOymOb1FB2RLLSOxRGnZGv5DStt+aduIVbt+E8WygXYpg==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   pluralize@8.0.0:
     resolution: {integrity: sha512-Nc3IT5yHzflTfbjgqWcCPpo7DaKy4FnpB0l/zCAW0Tc7jxAiuqSxHasntB3D7887LSrA93kDJ9IXovxJYxyLCA==}
@@ -6605,6 +6619,8 @@ snapshots:
       pathe: 2.0.3
 
   platform@1.3.6: {}
+
+  playwright-core@1.64.0: {}
 
   pluralize@8.0.0: {}
 
