@@ -180,8 +180,32 @@ function playHero(): void {
   heroClock.value = 0
   heroFrame = requestAnimationFrame(tick)
 }
+// On a slow network the photo and its depth map take a while: show that it is loading, and only
+// start the intro (and the 7 s carousel clock) once the current photo is ready to move.
+/** The inner <img> has loaded. */
+const heroLoaded = ref(heroImages.map(() => false))
+/** The element has settled: depth is live, or it fell back to a plain image. */
+const heroSettled = ref(heroImages.map(() => false))
+const heroReady = computed(() => heroLoaded.value[heroIndex.value]! && heroSettled.value[heroIndex.value]!)
+/** The intro plays once, and never after another photo has been picked. */
+let heroIntroDone = false
+watch(heroReady, (ready) => {
+  if (!ready)
+    return
+  if (!heroIntroDone) {
+    heroIntroDone = true
+    playHero()
+  }
+  restartHero()
+})
+
 const heroTyped = computed(() => Math.round(Math.min(1, Math.max(0, (heroClock.value - TYPE_AT) / TYPE_FOR)) * SUFFIX.length))
 const heroLive = computed(() => heroTyped.value === SUFFIX.length)
+const heroStatus = computed(() => !heroReady.value
+  ? 'loading'
+  : heroLive.value
+    ? 'live'
+    : 'plain image')
 /** 0 = a plain image, 1 = the full effect (smootherstep). */
 const heroAmount = computed(() => {
   const v = Math.min(1, Math.max(0, (heroClock.value - TYPE_AT - TYPE_FOR) / LIVE_FOR))
@@ -220,6 +244,7 @@ const heroLeaving = ref<number>()
 let heroLeaveTimer: ReturnType<typeof setTimeout> | undefined
 watch(heroIndex, (_, previous) => {
   // Moving on (or picking another photo) ends the intro: every later photo is live from the start.
+  heroIntroDone = true
   cancelAnimationFrame(heroFrame)
   heroClock.value = Infinity
   heroLeaving.value = previous
@@ -234,7 +259,7 @@ function restartHero(): void {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches)
     return
   heroTimer = setInterval(() => {
-    if (!heroPaused.value && heroInView.value && !document.hidden)
+    if (!heroPaused.value && heroInView.value && heroReady.value && !document.hidden)
       heroIndex.value = (heroIndex.value + 1) % heroImages.length
   }, 7000)
 }
@@ -243,8 +268,6 @@ function showHero(index: number): void {
   restartHero()
 }
 onMounted(() => {
-  restartHero()
-  playHero()
   heroObserver = new IntersectionObserver(([entry]) => {
     heroInView.value = !!entry?.isIntersecting
   }, { threshold: 0.5 })
@@ -343,12 +366,12 @@ const stylingCode = code('styling')
         <div class="panel">
           <div class="border-b border-[var(--line)] relative">
             <CodeBlock bare :code="heroTag" />
-            <span class="hero-status" :class="heroLive ? 'live' : ''">
-              <span class="hero-dot" />{{ heroLive ? 'live' : 'plain image' }}
+            <span class="hero-status" :class="heroReady ? (heroLive ? 'live' : '') : 'loading'">
+              <span class="hero-dot" />{{ heroStatus }}
             </span>
           </div>
           <!-- photos cross-fading in a loop; each estimates nothing (precompiled maps) -->
-          <div class="hero-frame relative overflow-hidden">
+          <div class="hero-frame relative overflow-hidden" :class="heroReady ? '' : 'loading'" :aria-busy="!heroReady">
             <img-auto-parallax
               v-for="(image, index) in heroImages"
               :key="image.src"
@@ -361,7 +384,13 @@ const stylingCode = code('styling')
               :class="index === heroIndex ? 'opacity-100' : 'opacity-0 pointer-events-none'"
               :aria-hidden="index === heroIndex ? undefined : 'true'"
               style="width: 100%; height: 100%; object-fit: cover; background: transparent"
+              @load="heroLoaded[index] = true"
+              @parallax-ready="heroSettled[index] = true"
+              @parallax-error="heroSettled[index] = true"
             />
+            <div class="hero-loading" aria-hidden="true">
+              <span class="hero-spinner" />loading depth
+            </div>
           </div>
         </div>
         <div class="mt-4 flex gap-1.5 justify-center">

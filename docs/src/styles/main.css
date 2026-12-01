@@ -412,6 +412,89 @@ img-auto-parallax {
   aspect-ratio: var(--hero-ratio);
 }
 
+/* Until the current photo can move: a shimmer behind it (where it has not painted yet) and a
+   small label. Both wait a moment before showing, so a fast load never flashes them. */
+.hero-frame::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, var(--fill-strong) 50%, transparent 70%) var(--fill);
+  background-size: 250% 100%;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.hero-loading {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  font: 11px/1 var(--mono);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.hero-frame.loading::before,
+.hero-frame.loading .hero-loading {
+  opacity: 1;
+  transition-delay: 0.3s;
+}
+
+.hero-frame.loading::before {
+  animation: hero-shimmer 1.6s linear infinite;
+}
+
+.hero-spinner {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid rgb(255 255 255 / 0.3);
+  border-top-color: #fff;
+  border-radius: 999px;
+  animation: hero-spin 0.8s linear infinite;
+}
+
+.hero-status.loading .hero-dot {
+  animation: hero-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes hero-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -150% 0;
+  }
+}
+
+@keyframes hero-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes hero-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-frame.loading::before,
+  .hero-spinner,
+  .hero-status.loading .hero-dot {
+    animation: none;
+  }
+}
+
 /* A bigger, invisible hit area around each tiny dot: half the 6px gap on each side, so neighbours never overlap. */
 .carousel-dot {
   position: relative;
