@@ -43,9 +43,9 @@ async function main(): Promise<void> {
   const started = performance.now()
   const result = await precompute(patterns, {
     model: values.model,
-    resolution: values.resolution && values.resolution !== 'full'
-      ? Number(values.resolution)
-      : undefined,
+    resolution: values.resolution === undefined || values.resolution === 'full'
+      ? values.resolution
+      : Number(values.resolution),
     mapSize: values['map-size'] === 'full'
       ? 'full'
       : undefined,
