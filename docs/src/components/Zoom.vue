@@ -5,7 +5,7 @@ import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 // One full-screen viewer for the whole page: clicking any <img-auto-parallax>
 // (outside `[data-no-zoom]`) opens a large copy with the same image and settings.
 
-/** Copied from the clicked image (not its size: the copy fits the viewport). Self-hovered, so it reacts here. */
+/** Copied from the clicked image (not its size: the copy fits the viewport, nor its trigger: see below). */
 const COPIED = [
   'src',
   'src-depth',
@@ -52,10 +52,11 @@ onBeforeUnmount(() => document.removeEventListener('click', onClick))
       <DialogTitle class="sr-only">
         {{ attrs.alt || 'Image' }}
       </DialogTitle>
+      <!-- Page-hover: the pointer anywhere in the viewer steers it, including the margin around the photo. -->
       <img-auto-parallax
         v-if="open"
         v-bind="attrs"
-        trigger="self-hover"
+        trigger="page-hover gyro"
         class="zoom-image"
       />
       <DialogClose class="zoom-close" aria-label="Close">
