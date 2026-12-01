@@ -383,7 +383,6 @@ const stylingCode = code('styling')
       </div>
 
       <figure ref="heroFigure" class="hero-figure m-0 mx-auto" :style="{ '--hero-ratio': heroRatio }" @pointerenter="heroPaused = true" @pointerleave="heroPaused = false">
-        <GyroBanner />
         <div class="panel">
           <div class="border-b border-[var(--line)] relative">
             <CodeBlock bare :code="heroTag" />
@@ -412,6 +411,7 @@ const stylingCode = code('styling')
             <div class="hero-loading" aria-hidden="true">
               <span class="hero-spinner" />loading depth
             </div>
+            <GyroBanner class="inset-x-2 top-2 absolute" />
           </div>
         </div>
         <div class="mt-4 flex gap-1.5 justify-center">

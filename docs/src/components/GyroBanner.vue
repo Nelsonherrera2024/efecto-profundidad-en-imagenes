@@ -33,7 +33,7 @@ async function grant(): Promise<void> {
 <template>
   <div
     v-if="touch && (status === 'prompt' || status === 'denied')"
-    class="text-[13px] mb-3 px-3 py-2.5 border border-[var(--line)] rounded-[var(--radius)] bg-[var(--fill)] flex gap-3 items-center"
+    class="text-[13px] px-3 py-2.5 border border-[var(--line)] rounded-[var(--radius)] bg-[var(--bg-raised)] flex gap-3 items-center"
     role="status"
   >
     <span class="i-ph-device-rotate text-lg shrink-0" />
