@@ -2,7 +2,9 @@
 
 A drop-in `<img>` that estimates depth on the GPU and gives any photo parallax as you hover or tilt your phone. Without WebGPU, it is simply the image.
 
-**[Documentation & playground →](https://img-auto-parallax.vercel.app)**
+[![img-auto-parallax: a plain image beside the same photo with depth and parallax](https://img-auto-parallax.vercel.app/og.gif)](https://img-auto-parallax.vercel.app)
+
+**[Documentation & playground →](https://img-auto-parallax.vercel.app)** · **[Watch the intro video ▶](https://img-auto-parallax.vercel.app/intro.mp4)**
 
 ```sh
 pnpm add img-auto-parallax

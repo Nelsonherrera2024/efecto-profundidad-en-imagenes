@@ -5,6 +5,7 @@ import type { ImgAutoParallaxElement } from 'img-auto-parallax'
 import type { Photo } from '../src/gallery'
 import { defineImgAutoParallax } from 'img-auto-parallax'
 import { photos } from '../src/gallery'
+import { COUNT, cut, SLICE_NAMES } from '../src/slices'
 
 defineImgAutoParallax()
 
@@ -15,13 +16,15 @@ const SIZE = mode === 'video'
   ? [1920, 1080]
   : [1200, 630]
 /** Length of the video, in seconds. */
-const DURATION = 23
+const DURATION = 28.6
 
 const stage = document.getElementById('stage')!
 stage.style.width = `${SIZE[0]}px`
 stage.style.height = `${SIZE[1]}px`
 
 const elements: ImgAutoParallaxElement[] = []
+/** Other work `ready()` waits for (the depth slices). */
+const pending: Promise<unknown>[] = []
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', html = ''): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag)
@@ -153,8 +156,9 @@ else {
   /** When the tag finishes typing and the photo comes alive. */
   const LIVE = 2.9
   const S2 = 7.8
-  const S3 = 13.0
-  const S4 = 17.8
+  const SP = 13.0
+  const S3 = 18.6
+  const S4 = 23.4
 
   // 1. A plain <img> becomes <img-auto-parallax>, and a cursor steers it:
   //    "Any photo, with depth."
@@ -214,6 +218,34 @@ else {
   s2Caption.append(s2a, s2b)
   s2.append(s2ImageLayer, s2DepthLayer, s2Divider, el('div', 'shade'), s2Caption)
 
+  // 2b. The photo pulled apart into its depth slices, then folded back together.
+  const sp = el('div', 'scene pulled')
+  const spCaption = el('div', 'pulled-caption')
+  const spa = el('span', 'big', 'Near to far,')
+  const spb = el('span', 'big', 'pulled apart.')
+  const spc = el('span', 'small', '5 depth slices · gaps filled')
+  spCaption.append(spa, spb, spc)
+  const spStage = el('div', 'pulled-stage')
+  const spSlices: HTMLElement[] = []
+  const spTags: HTMLElement[] = []
+  pending.push(cut(photos.bench, 1600).then((slices) => {
+    slices.forEach((slice, index) => {
+      const plate = el('div', 'pulled-slice')
+      const img = el('img')
+      img.src = slice.filled
+      const label = el('span', 'pulled-tag', `${String(index + 1).padStart(2, '0')} · ${SLICE_NAMES[index]}`)
+      plate.append(img, label)
+      plate.style.zIndex = String(COUNT - index)
+      spStage.append(plate)
+      spSlices.push(plate)
+      spTags.push(label)
+    })
+    return Promise.all([
+      ...spStage.querySelectorAll('img'),
+    ].map(img => img.decode()))
+  }))
+  sp.append(spCaption, spStage)
+
   // 3. Three photos, each on its own path: "A drop-in <img> for the web."
   const s3 = el('div', 'scene')
   const grid = el('div', 'grid')
@@ -236,7 +268,7 @@ else {
   s4.append(s4Card.root)
   const s4Parts = [...s4Card.root.firstElementChild!.children] as HTMLElement[]
 
-  stage.append(s1, s2, s3, s4)
+  stage.append(s1, s2, sp, s3, s4)
 
   render = (t) => {
     s1.style.opacity = String(window_(t, -1, S2 + 0.4))
@@ -255,7 +287,7 @@ else {
     s1Image.setAttribute('defocus', (0.3 * live).toFixed(3))
     s1Image.setPointer((cu * 2 - 1) * live, (cv * 2 - 1) * live)
 
-    s2.style.opacity = String(window_(t, S2, S3 + 0.4))
+    s2.style.opacity = String(window_(t, S2, SP + 0.4))
     const wipe = 1 - 0.5 * ramp(t, S2 + 0.6, 2.2)
     s2DepthLayer.style.clipPath = `inset(0 ${(1 - wipe) * 100}% 0 0)`
     s2Divider.style.left = `calc(${wipe * 100}% - 1px)`
@@ -267,6 +299,26 @@ else {
       image.setPointer(...sway(t, 1.1, 0.9))
     reveal(s2a, ramp(t, S2 + 0.7, 0.6))
     reveal(s2b, ramp(t, S2 + 1.3, 0.6))
+
+    sp.style.opacity = String(window_(t, SP, S3 + 0.4))
+    {
+      const local = t - SP
+      // Flat for a beat, explode, drift around, then fold back into the photo.
+      const e = glide(local, 0.7, 1.8) * (1 - glide(local, 4.1, 1.1))
+      const rotateY = (-40 + 10 * Math.sin(local * 0.8)) * e
+      const rotateX = (9 + 4 * Math.cos(local * 0.6)) * e
+      const width = spStage.clientWidth
+      spSlices.forEach((plate, index) => {
+        const z = ((COUNT - 1) / 2 - index) * 0.19 * width * e
+        plate.style.transform = `scale(${1 - 0.28 * e}) rotateX(${rotateX}deg) rotateY(${rotateY}deg) translateZ(${z}px)`
+        plate.classList.toggle('outlined', e > 0.02)
+      })
+      for (const tag of spTags)
+        tag.style.opacity = String(Math.min(1, e * 1.6))
+      reveal(spa, ramp(t, SP + 0.4, 0.6))
+      reveal(spb, ramp(t, SP + 1.0, 0.6))
+      reveal(spc, ramp(t, SP + 1.6, 0.6))
+    }
 
     s3.style.opacity = String(window_(t, S3, S4 + 0.4))
     s3Images.forEach((image, index) => image.setPointer(...sway(t, index * 1.3 + 0.4, 0.95)))
@@ -305,7 +357,7 @@ window.promo = {
       if (states.some(state => state === 'error' || state === 'unsupported'))
         return false
       if (states.every(state => state === 'ready'))
-        return true
+        return Promise.all(pending).then(() => true, () => false)
       await new Promise(resolve => setTimeout(resolve, 100))
     }
   },
