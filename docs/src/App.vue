@@ -343,7 +343,7 @@ const stylingCode = code('styling')
 
   <main class="overflow-x-clip">
     <!-- hero: a normal framed image on the page background -->
-    <header class="mx-auto px-4 py-14 gap-10 grid max-w-[1320px] min-h-[calc(100svh-56px)] w-full items-center sm:px-6 lg:gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.55fr)]">
+    <header class="mx-auto px-4 py-14 gap-10 grid max-w-[1320px] min-h-[calc(100svh-56px)] w-full items-center grid-cols-[minmax(0,1fr)] sm:px-6 lg:gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.55fr)]">
       <div>
         <h1 class="text-[clamp(36px,3.9vw,56px)] text-[var(--strong)] leading-none tracking-[-0.01em] font-normal font-serif m-0 whitespace-nowrap">
           img-auto-parallax
