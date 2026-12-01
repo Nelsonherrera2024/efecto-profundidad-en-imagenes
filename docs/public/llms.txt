@@ -1,0 +1,225 @@
+# img-auto-parallax
+
+> A drop-in `<img>` custom element that estimates depth on the GPU (WebGPU) and gives any photo parallax as you hover or tilt your phone. The depth models (Depth Anything V2, FastDepth) ship inside the package and run in the browser; or precompile depth maps at build time and load no model at all. Without WebGPU it is simply the image.
+
+- Docs and playground: https://img-auto-parallax.vercel.app
+- Source: https://github.com/antfu/img-auto-parallax
+- Package: `img-auto-parallax` on npm (MIT; the bundled model is Apache-2.0)
+
+## Quick start
+
+1. Install:
+
+```sh
+pnpm add img-auto-parallax
+```
+
+2. Register the element once, in your entry file:
+
+```ts
+// registers <img-auto-parallax>
+import 'img-auto-parallax/define'
+
+// or configure first, under any tag name
+import { configure, defineImgAutoParallax } from 'img-auto-parallax'
+
+configure({ model: 'fastdepth' })
+defineImgAutoParallax('depth-img')
+```
+
+3. Swap `<img>` for `<img-auto-parallax>`. It sizes like an image, and your CSS wins:
+
+```html
+<img-auto-parallax
+  src="/photo.jpg"
+  alt="A mountain lake"
+  width="1280" height="960"
+  defocus="0.6"
+></img-auto-parallax>
+```
+
+4. With Vite, keep the models and wasm resolvable:
+
+```ts
+export default defineConfig({
+  optimizeDeps: {
+    exclude: ['img-auto-parallax', 'onnxruntime-web'],
+  },
+})
+```
+
+In Vue, mark the tag as a custom element (`compilerOptions.isCustomElement: tag => tag === 'img-auto-parallax'`).
+
+## Requirements
+
+- HTTPS: WebGPU and motion events only exist in secure contexts. Serve over `https://` (or `localhost` in development). On plain `http://`, or without WebGPU, every image stays a plain `<img>`.
+- Gyro permission: iOS Safari asks before sharing device motion, and only from a user gesture. A tap on an image asks automatically. To ask yourself, call `requestGyroPermission()` from a click handler:
+
+```ts
+import { getGyroPermission, requestGyroPermission } from 'img-auto-parallax'
+
+// 'prompt' on iOS Safari: ask from a tap, or iOS refuses
+if (getGyroPermission() === 'prompt') {
+  button.onclick = async () => {
+    const result = await requestGyroPermission() // 'granted' | 'denied'
+    if (result === 'granted')
+      button.remove() // images follow the tilt from now on
+  }
+}
+```
+
+`getGyroPermission()` returns `'prompt' | 'granted' | 'denied' | 'not-required' | 'unavailable'`.
+
+## Attributes
+
+Every `<img>` attribute is forwarded to the inner image (`src`, `srcset`, `sizes`, `alt`, `width`, `height`, `loading`, `decoding`, `crossorigin`, `referrerpolicy`, `fetchpriority`), and `object-fit` works too. Each attribute below is also a camelCase property (`focus-depth` → `focusDepth`).
+
+| attribute | default | description |
+| --- | --- | --- |
+| `disabled` | `false` | Behave exactly like a plain `<img>`: no model, no GPU work. |
+| `src-depth` | — | A precompiled depth map (grayscale, near is bright), e.g. from `img-auto-parallax precompute`. When set, no model or ONNX Runtime is loaded at all. |
+| `model` | `depth-anything` | `depth-anything` (bundled), `midas` (64 MB, on demand), `fastdepth` (5 MB, bundled), or a `registerModel()` name. |
+| `strength` | `0.03` | Maximum displacement, as a fraction of the image height (0–0.3). |
+| `focus-depth` | `0.5` | Which depth stays still: 0 = background, 1 = foreground. |
+| `defocus` | `0` | Depth of field (0–1). Focus pulls to whatever is under the pointer, and falls back to `focus-depth` at rest. |
+| `refocus` | `false` | With `defocus`, bring the whole image back into focus while the pointer is not over it. |
+| `trigger` | `auto` | `self-hover` (pointer over the image), `page-hover` (pointer anywhere on the page), `gyro`, `both` (self-hover and gyro), `manual`, or `auto`: gyro on touch, self-hover elsewhere. Combine with spaces, e.g. `page-hover gyro`. |
+| `idle` | `none` | `sway` drifts gently while nobody interacts. |
+| `smoothing` | `150` | Easing time constant in ms. 0 follows the input immediately. |
+| `invert` | `false` | Reverse the direction of motion. |
+| `resolution` | `518` | Long side of the model input in px. Higher is sharper and slower. |
+| `view` | `image` | `depth` shows the depth map (near is bright), still with parallax. |
+| `layer` | `image` | `foreground` draws only what is nearer than `cutoff`, transparent elsewhere. `background` draws the rest, with the foreground filled in. `flat` draws the whole photo moving rigidly with a `foreground` copy. |
+| `cutoff` | `0.6` | Nearness threshold (0–1) between `layer="foreground"` and `layer="background"`. |
+
+## Methods, properties and events
+
+- `setPointer(x, y)`: steer it yourself, x and y in −1…1 (use with `trigger="manual"`). `setPointer(null)` releases control.
+- `refresh()`: re-run depth estimation for the current image.
+- `state`: `static` · `loading` · `ready` · `unsupported` · `error`, reflected as the `data-state` attribute.
+- `parallax-ready` event: depth is ready and the effect is live.
+- `parallax-error` event: fell back to a static image; `detail` is `{ state, error }`.
+- `load` / `error` events: re-dispatched from the inner `<img>`.
+- `complete`, `currentSrc`, `naturalWidth`, `naturalHeight`: as on `<img>`.
+
+## Module exports
+
+```ts
+import { configure, isSupported, preload } from 'img-auto-parallax'
+
+configure({
+  // default for elements without a model attribute:
+  // 'depth-anything' | 'midas' | 'fastdepth' | name | spec
+  model: 'depth-anything',
+  onProgress: ({ loaded, total }) => console.log(loaded / total),
+})
+
+// start loading before any image is visible
+preload()
+// true once depth works on this device
+await isSupported()
+```
+
+Also exported: `defineImgAutoParallax(tag?)`, `ImgAutoParallaxElement`, `DEFAULTS`, `hasWebGpu()`, `registerModel()`, `listModels()`, `MODEL_PRESETS`, `DEFAULT_MODEL`, `getGyroPermission()`, `requestGyroPermission()`, `onGyroPermissionChange()`, `prefersGyro()`.
+
+## Styling
+
+```css
+img-auto-parallax {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  /* fill · contain · cover, like <img> */
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+/* the fallback <img>, and the parallax layer */
+img-auto-parallax::part(img) {}
+img-auto-parallax::part(canvas) {}
+
+/* the smoothed pointer, −1…1, for your own effects */
+img-auto-parallax[data-active] {
+  rotate: y calc(var(--img-auto-parallax-x) * 4deg);
+}
+```
+
+## Precompiled depth maps
+
+Run the model once at build time instead of in every visitor's browser. Pages then load only the photo and a small grayscale PNG (near is bright, 1:1 with the photo), with no model, ONNX Runtime or wasm. With `src-depth` set, everything else (parallax, `defocus`, `view="depth"`, `layer`) works the same; `model` and `resolution` no longer apply.
+
+```html
+<img-auto-parallax
+  src="/images/sheep.jpg"
+  src-depth="/images/sheep.depth.png"
+  alt="Sheep on a hillside"
+></img-auto-parallax>
+```
+
+Vite plugin (runs at dev and build start, before `public/` is copied; unchanged images are skipped):
+
+```ts
+import { depthMaps } from 'img-auto-parallax/vite'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+  plugins: [
+    depthMaps({
+      include: 'public/images/*.{jpg,png}',
+      model: 'depth-anything', // optional
+      resolution: 518, // optional
+    }),
+  ],
+})
+```
+
+CLI:
+
+```sh
+# photo.jpg -> photo.depth.png, skipping images that have not changed
+npx img-auto-parallax precompute "public/images/*.jpg"
+
+# options
+npx img-auto-parallax precompute "src/**/*.png" \
+  --model fastdepth --resolution 392 --suffix .depth.png --force
+```
+
+Node (22+):
+
+```ts
+import { readFile, writeFile } from 'node:fs/promises'
+import { generateDepthMap, precompute } from 'img-auto-parallax/node'
+
+// one image: JPEG or PNG bytes in, a grayscale PNG out
+const map = await generateDepthMap(await readFile('photo.jpg'), { resolution: 518 })
+await writeFile('photo.depth.png', map.png) // map.width × map.height
+
+// many images, cached by content, model and resolution
+const { generated, cached } = await precompute('public/images/*.jpg', {
+  onProgress: ({ output, status }) => console.log(status, output),
+})
+```
+
+Options (plugin, CLI flags and Node):
+
+| option | default | description |
+| --- | --- | --- |
+| `include` | — | Glob(s) relative to the Vite root (plugin) or `cwd` (Node); positional arguments on the CLI. JPEG and PNG. |
+| `model` | `depth-anything` | `depth-anything`, `midas`, `fastdepth`, a registered name or a spec. Inference runs on the CPU. |
+| `resolution` | `518` | Long side of the model input in px, or `full` for the image size. The map is always written 1:1 with the photo. |
+| `suffix` | `.depth.png` | Replaces the image extension: `sheep.jpg` → `sheep.depth.png`, written next to it. |
+| `force` | `false` | Regenerate even when an image is unchanged. |
+| `cacheFile` | `node_modules/.cache/…` | Where the manifest of content hashes, model and resolution lives (plugin and Node only). |
+
+## Depth effect (lock-screen style)
+
+Put content between a photo and its own foreground: two copies of one image with the same box and trigger, so both follow the pointer or tilt, each at its own depth.
+
+```html
+<div class="lock-screen">
+  <img-auto-parallax src="/fern.jpg"
+    layer="background" cutoff="0.55" strength="0.05" trigger="page-hover gyro" />
+  <time class="clock">09:41</time>
+  <img-auto-parallax src="/fern.jpg"
+    layer="foreground" cutoff="0.55" strength="0.05" trigger="page-hover gyro" />
+</div>
+```
