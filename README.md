@@ -4,17 +4,19 @@ An `<img>` drop-in WebComponent that brings any photo to life with depth and par
 
 [![img-auto-parallax: a plain image beside the same photo with depth and parallax](https://img-auto-parallax.vercel.app/og.gif)](https://img-auto-parallax.vercel.app)
 
-**[Documentation & playground →](https://img-auto-parallax.vercel.app)** · **[Watch the intro video ▶](https://img-auto-parallax.vercel.app/intro.mp4)**
+**[🌈 Playground & Documentation →](https://img-auto-parallax.vercel.app)**
 
 ```sh
 pnpm add img-auto-parallax
 ```
 
 ```ts
+// register WebComponent <img-auto-parallax>
 import 'img-auto-parallax/define'
 ```
 
 ```html
+<!-- use <img-auto-parallax> to replace a plain <img> -->
 <img-auto-parallax src="/photo.jpg" alt="A mountain lake"></img-auto-parallax>
 ```
 
