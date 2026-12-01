@@ -23,11 +23,24 @@ export interface DepthMapOptions {
   model?: DepthModelOption
   /**
    * Long side of the model input in px (default 518, what Depth Anything is
-   * trained at), or `'full'` for the image's own size up to 2048 px. The output
-   * map is always 1:1 with the photo either way; `'full'` is ~60× slower, needs
-   * gigabytes of memory, and usually comes out softer. Ignored by fixed-size models.
+   * trained at), or `'full'` for the image's own size up to 2048 px. `'full'` is
+   * ~60× slower, needs gigabytes of memory, and usually comes out softer. Ignored
+   * by fixed-size models. See `mapSize` for the size of the written map.
    */
   resolution?: number | 'full'
+  /**
+   * Size of the written map. `'model'` (default) keeps the model's own output size: the
+   * browser upsamples it along the photo's edges just as it does live, so it looks the
+   * same at a fraction of the bytes. `'full'` writes it already upsampled, 1:1 with the
+   * photo (up to 2048 px, several times larger), e.g. to inspect or retouch it by hand.
+   */
+  mapSize?: 'model' | 'full'
+  /**
+   * Gray levels in the written map (2–256, default 128). Fewer compress better; the
+   * browser's edge-aware upsampling smooths the steps, and 128 keeps them below what
+   * the parallax shows. 256 keeps full 8-bit precision.
+   */
+  levels?: number
 }
 
 export interface DepthMap {
@@ -70,7 +83,8 @@ function encodePng(rgba: Uint8ClampedArray, width: number, height: number): Uint
     inputColorType: 6,
   })
   png.data = Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength)
-  return new Uint8Array(PNG.sync.write(png, { colorType: 0, inputColorType: 6 }))
+  // Maximum deflate: written once, downloaded on every visit.
+  return new Uint8Array(PNG.sync.write(png, { colorType: 0, inputColorType: 6, deflateLevel: 9 }))
 }
 
 async function loadModelBytes(model: DepthModelSpec): Promise<Uint8Array> {
@@ -126,6 +140,14 @@ export async function generateDepthMap(image: Uint8Array, options: DepthMapOptio
   const outW = dims.at(-1)!
   const outH = dims.at(-2)!
   const nearness = normalizeDepth(output.data as Float32Array, model.output)
+  const levels = options.levels ?? 128
+  if (options.mapSize !== 'full') {
+    return {
+      width: outW,
+      height: outH,
+      png: encodePng(nearnessToRgba(nearness, levels), outW, outH),
+    }
+  }
   // 1:1 with the image (as displayed, up to the browser's colour cap), with depth
   // edges snapped to the photo's edges, exactly as the GPU does live.
   const [width1, height1] = fitWithin(decoded.width, decoded.height, MAX_COLOUR_SIDE)
@@ -136,7 +158,7 @@ export async function generateDepthMap(image: Uint8Array, options: DepthMapOptio
   return {
     width: width1,
     height: height1,
-    png: encodePng(nearnessToRgba(full), width1, height1),
+    png: encodePng(nearnessToRgba(full, levels), width1, height1),
   }
 }
 
@@ -186,7 +208,7 @@ export async function precompute(patterns: string | string[], options: Precomput
   catch {}
   const modelKey = String(resolveModel(options.model ?? DEFAULT_MODEL, true).url).split('/').pop()
   // Bump the format version when the map algorithm changes, so caches regenerate.
-  const settingsKey = `v2:${modelKey}:${options.resolution ?? 518}`
+  const settingsKey = `v2:${modelKey}:${options.resolution ?? 518}:${options.mapSize ?? 'model'}:${options.levels ?? 128}`
 
   const result: PrecomputeResult = { generated: [], cached: [] }
   for (const [index, file] of files.entries()) {

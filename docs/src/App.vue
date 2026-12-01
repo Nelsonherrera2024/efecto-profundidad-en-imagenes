@@ -298,7 +298,9 @@ const precompile = {
 const precompileOptions = [
   ['include', '—', 'Glob(s) relative to the Vite root (plugin) or `cwd` (Node); positional arguments on the CLI. JPEG and PNG.'],
   ['model', 'depth-anything', '`depth-anything`, `midas`, `fastdepth`, a registered name or a spec. Inference runs on the CPU.'],
-  ['resolution', '518', 'Long side of the model input in px, or `full` for the image size. The map is always written 1:1 with the photo; `full` is about 60× slower and usually softer.'],
+  ['resolution', '518', 'Long side of the model input in px, or `full` for the image size; `full` is about 60× slower and usually softer.'],
+  ['mapSize', 'model', '`model` writes the model\'s own output (~518 px, a few dozen KB); the browser upsamples it along the photo\'s edges just as it does live, so it looks the same. `full` writes it 1:1 with the photo (several times larger), to inspect or retouch. `--map-size` on the CLI.'],
+  ['levels', '128', 'Gray levels in the map (2–256). Fewer compress better; the upsampling smooths the steps, and 128 stays within 2/255 of full precision. `256` keeps it.'],
   ['suffix', '.depth.png', 'Replaces the image extension: `sheep.jpg` → `sheep.depth.png`, written next to it.'],
   ['force', 'false', 'Regenerate even when an image is unchanged.'],
   ['cacheFile', 'node_modules/.cache/…', 'Where the manifest of content hashes, model and resolution lives (plugin and Node only).'],
@@ -541,13 +543,13 @@ const stylingCode = code('styling')
             <div class="gap-1 grid content-start md:pt-2">
               <span class="label">how it works</span>
               <span class="text-[17px]">src-depth</span>
-              <span class="text-sm muted">grayscale PNG, near is bright, 1:1 with the image</span>
+              <span class="text-sm muted">grayscale PNG, near is bright, any size</span>
             </div>
             <div class="gap-3 grid">
               <CodeBlock filename="index.html" line-numbers :code="precompile.html" />
               <p class="text-sm muted leading-relaxed m-0">
                 With <code>src-depth</code> set, the element skips the model entirely; everything else (parallax, <code>defocus</code>, <code>view="depth"</code>, layers) works the same.
-                Maps from <code>precompute</code> are 1:1 with the photo (up to 2048&nbsp;px), with depth edges already snapped to the photo's edges, so they are used as is. Maps of any other size are upsampled on the GPU the same way. <code>model</code> and <code>resolution</code> no longer apply; images without a map keep using the model.
+                Maps from <code>precompute</code> stay at the model's resolution, a few dozen KB; the GPU upsamples them with depth edges snapped to the photo's edges, exactly as it does for a live estimate. A map 1:1 with the photo (<code>mapSize: 'full'</code>) is used as is. <code>model</code> and <code>resolution</code> no longer apply; images without a map keep using the model.
               </p>
             </div>
           </div>

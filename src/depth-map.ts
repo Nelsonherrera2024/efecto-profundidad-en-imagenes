@@ -83,11 +83,16 @@ export function resizeRgba(
   return dst
 }
 
-/** Nearness (0..1) to grayscale RGBA bytes: the precompiled depth map format. */
-export function nearnessToRgba(nearness: ArrayLike<number>): Uint8ClampedArray {
+/**
+ * Nearness (0..1) to grayscale RGBA bytes: the precompiled depth map format.
+ * `levels` (2–256, default 256) rounds to that many evenly spaced grays, which
+ * PNG compresses far better.
+ */
+export function nearnessToRgba(nearness: ArrayLike<number>, levels = 256): Uint8ClampedArray {
+  const steps = Math.min(255, Math.max(1, Math.round(levels) - 1))
   const rgba = new Uint8ClampedArray(nearness.length * 4)
   for (let i = 0; i < nearness.length; i++) {
-    const v = Math.round(Math.min(1, Math.max(0, nearness[i]!)) * 255)
+    const v = Math.round(Math.round(Math.min(1, Math.max(0, nearness[i]!)) * steps) * 255 / steps)
     rgba[i * 4] = v
     rgba[i * 4 + 1] = v
     rgba[i * 4 + 2] = v

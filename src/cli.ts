@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * img-auto-parallax precompute <patterns...> [--model name] [--resolution n|full] [--suffix s] [--force]
+ * img-auto-parallax precompute <patterns...> [--model name] [--resolution n|full] [--map-size model|full] [--levels n] [--suffix s] [--force]
  */
 import process from 'node:process'
 import { parseArgs } from 'node:util'
@@ -12,7 +12,10 @@ Generate depth maps (photo.jpg -> photo.depth.png) for <img-auto-parallax src-de
 
 Options:
   --model <name>       depth-anything (default) | midas | fastdepth
-  --resolution <px>    model input long side (default 518), or "full" (slow; output is 1:1 regardless)
+  --resolution <px>    model input long side (default 518), or "full" (slow, usually softer)
+  --map-size <size>    model (default): the model's output size, small; the browser
+                       upsamples it along the photo's edges. full: 1:1 with the photo
+  --levels <n>         gray levels in the map, 2-256 (default 128; fewer is smaller)
   --suffix <suffix>    output suffix (default .depth.png)
   --force              regenerate even when up to date
   -h, --help           show this help
@@ -22,11 +25,13 @@ async function main(): Promise<void> {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      model: { type: 'string' },
-      resolution: { type: 'string' },
-      suffix: { type: 'string' },
-      force: { type: 'boolean' },
-      help: { type: 'boolean', short: 'h' },
+      'model': { type: 'string' },
+      'resolution': { type: 'string' },
+      'map-size': { type: 'string' },
+      'levels': { type: 'string' },
+      'suffix': { type: 'string' },
+      'force': { type: 'boolean' },
+      'help': { type: 'boolean', short: 'h' },
     },
   })
   const [command, ...patterns] = positionals
@@ -40,6 +45,12 @@ async function main(): Promise<void> {
     model: values.model,
     resolution: values.resolution && values.resolution !== 'full'
       ? Number(values.resolution)
+      : undefined,
+    mapSize: values['map-size'] === 'full'
+      ? 'full'
+      : undefined,
+    levels: values.levels
+      ? Number(values.levels)
       : undefined,
     suffix: values.suffix,
     force: values.force,

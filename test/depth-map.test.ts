@@ -71,3 +71,12 @@ describe('jointBilateralUpsample', () => {
     expect(jointBilateralUpsample([0.5], 1, 1, [0, 0, 0, 255, 0, 0, 0, 255], 2, 1)).toHaveLength(2)
   })
 })
+
+describe('nearnessToRgba levels', () => {
+  it('rounds to evenly spaced grays spanning 0..255', () => {
+    const rgba = nearnessToRgba([0, 0.5, 1, 0.26], 4)
+    expect([rgba[0], rgba[4], rgba[8], rgba[12]]).toEqual([0, 170, 255, 85])
+    const grays = new Set(nearnessToRgba(Array.from({ length: 1000 }, (_, i) => i / 999), 64).filter((_, i) => i % 4 === 0))
+    expect(grays.size).toBe(64)
+  })
+})

@@ -268,7 +268,7 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
       setColour(frame.rgba, frame.colourSize)
       const [w, h] = frame.depthSize
       if (w === frame.colourSize[0] && h === frame.colourSize[1]) {
-        // A 1:1 map (what `precompute` writes) is already refined: use it as is.
+        // A 1:1 map (`precompute --map-size full`) is already refined: use it as is.
         ensureNearness(frame.depthSize)
         fullNearness.write(bytes(frame.nearness))
         sharpen()
