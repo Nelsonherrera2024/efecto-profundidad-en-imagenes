@@ -204,7 +204,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #dirty = false
   /** 0..1: how much depth-of-field focus follows the pointer (eased). */
   #follow = 0
-  /** 0..1: how much of `defocus` is applied (eased); `refocus` fades it out while the pointer is away. */
+  /** 0..1: how much of `defocus` is applied (eased); `refocus` fades it out unless a pointer is over the image. */
   #blur = 1
   /** Keep drawing until this time so the GPU-side focus pull can settle. */
   #settleUntil = 0
@@ -356,7 +356,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   get defocus(): number { return parseNumber(this.getAttribute('defocus'), DEFAULTS.defocus, 0, 1) }
   set defocus(value: number) { this.setAttribute('defocus', String(value)) }
 
-  /** Bring the whole image back into focus while the pointer is not over it (depth of field only while hovering). */
+  /** Bring the whole image back into focus unless a pointer is over it: depth of field only while hovering, never with gyro, sway, or `setPointer`. */
   get refocus(): boolean { return this.hasAttribute('refocus') }
   set refocus(value: boolean) { this.toggleAttribute('refocus', value) }
 
@@ -989,7 +989,9 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     const followGoal = steering || swaying
       ? 1
       : 0
-    const blurGoal = steering || !this.refocus
+    // `refocus` keeps depth of field for a pointer over the image: gyro, sway, and
+    // `setPointer` steer without one, so the image stays sharp for them.
+    const blurGoal = !this.refocus || (steering && this.#focusUv)
       ? 1
       : 0
     if (Math.abs(followGoal - this.#follow) > 1e-3) {
