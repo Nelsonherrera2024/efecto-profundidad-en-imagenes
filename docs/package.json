@@ -9,19 +9,19 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
-    "@ui-sdk/core": "catalog:",
-    "@ui-sdk/vue": "catalog:",
+    "@ui-sdk/core": "catalog:frontend",
+    "@ui-sdk/vue": "catalog:frontend",
     "img-auto-parallax": "workspace:*",
-    "vue": "catalog:"
+    "vue": "catalog:frontend"
   },
   "devDependencies": {
-    "@iconify-json/ph": "catalog:",
-    "@iconify-json/uil": "catalog:",
-    "@vitejs/plugin-vue": "catalog:",
-    "shiki": "catalog:",
-    "unocss": "catalog:",
+    "@iconify-json/ph": "catalog:docs",
+    "@iconify-json/uil": "catalog:docs",
+    "@vitejs/plugin-vue": "catalog:docs",
+    "shiki": "catalog:docs",
+    "unocss": "catalog:docs",
     "vite": "catalog:cli",
-    "vite-ssg": "catalog:",
-    "vue-tsc": "catalog:"
+    "vite-ssg": "catalog:docs",
+    "vue-tsc": "catalog:docs"
   }
 }

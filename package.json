@@ -66,21 +66,21 @@
     }
   },
   "dependencies": {
-    "jpeg-js": "catalog:",
+    "jpeg-js": "catalog:prod",
     "onnxruntime-web": "catalog:prod",
-    "pngjs": "catalog:",
+    "pngjs": "catalog:prod",
     "vgpu": "catalog:prod"
   },
   "devDependencies": {
     "@antfu/eslint-config": "catalog:cli",
     "@antfu/ni": "catalog:cli",
     "@types/node": "catalog:types",
-    "@types/pngjs": "catalog:",
-    "@unocss/eslint-plugin": "catalog:",
+    "@types/pngjs": "catalog:types",
+    "@unocss/eslint-plugin": "catalog:cli",
     "@webgpu/types": "catalog:types",
     "bumpp": "catalog:cli",
     "eslint": "catalog:cli",
-    "eslint-plugin-format": "catalog:",
+    "eslint-plugin-format": "catalog:cli",
     "happy-dom": "catalog:testing",
     "knip": "catalog:cli",
     "publint": "catalog:cli",
