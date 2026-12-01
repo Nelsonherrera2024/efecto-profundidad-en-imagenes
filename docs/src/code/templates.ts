@@ -127,6 +127,50 @@ templates['precompile.html'] = {
 ></img-auto-parallax>`,
 }
 
+templates['perf.headers'] = {
+  lang: 'bash',
+  code: `# _headers (Netlify, Cloudflare Pages); the same header works anywhere.
+# Bundlers emit models and wasm under hashed names: safe to keep forever.
+/assets/*.onnx
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*.wasm
+  Cache-Control: public, max-age=31536000, immutable
+
+# precompiled maps change with their photo: revalidate
+/images/*.depth.png
+  Cache-Control: public, max-age=86400, must-revalidate`,
+}
+
+templates['perf.cache'] = { lang: 'ts', code: `import { clearCache, configure } from 'img-auto-parallax'
+
+configure({
+  // keep downloaded models across visits
+  // 'cache-api' | 'indexeddb' | 'none'
+  cacheModel: 'cache-api',
+  // keep estimated depth maps: later visits skip the model
+  // 'session' (sessionStorage) | 'indexeddb' | 'none'
+  cacheDepthMap: 'indexeddb',
+})
+
+// wipe everything stored, e.g. from a settings page
+await clearCache()` }
+
+templates['perf.attributes'] = {
+  lang: 'html',
+  code: `<!-- per image, overriding configure() -->
+<img-auto-parallax
+  src="/uploads/avatar.jpg"
+  cache-model="indexeddb"
+  cache-depth-map="session"
+></img-auto-parallax>
+
+<!-- opt one image out of a global default -->
+<img-auto-parallax
+  src="/live/frame.jpg"
+  cache-depth-map="none"
+></img-auto-parallax>`,
+}
+
 templates.configure = { lang: 'ts', code: `import { configure, isSupported, preload } from 'img-auto-parallax'
 
 configure({
@@ -134,6 +178,9 @@ configure({
   // 'depth-anything' | 'midas' | 'fastdepth' | name | spec
   model: 'depth-anything',
   onProgress: ({ loaded, total }) => console.log(loaded / total),
+  // keep models and depth maps across visits (default 'none')
+  cacheModel: 'cache-api',
+  cacheDepthMap: 'indexeddb',
 })
 
 // start loading before any image is visible

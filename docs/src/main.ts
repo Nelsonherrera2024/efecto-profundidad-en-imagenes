@@ -9,7 +9,8 @@ import 'virtual:uno.css'
 export const createApp = ViteSSG(App, ({ isClient }) => {
   if (!isClient)
     return
-  configure({ onProgress: trackProgress })
+  // Keep downloaded models across visits, so returning readers skip the download.
+  configure({ onProgress: trackProgress, cacheModel: 'cache-api' })
   // Define before hydrating so Vue sets the element's properties directly.
   defineImgAutoParallax()
 })

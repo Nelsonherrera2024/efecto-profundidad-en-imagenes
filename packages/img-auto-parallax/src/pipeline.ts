@@ -1,11 +1,12 @@
-import type { Buffer, Compute, Effect, Gpu, Surface, Target } from 'vgpu'
+import type { Buffer, Compute, Effect, Gpu, Surface, Target, Texture } from 'vgpu'
 import type { FitTransform } from './fit'
 import type { DepthModelSpec } from './models'
 import type { PrecompiledFrame, PreparedFrame } from './preprocess'
-import { compute, effect, frame } from 'vgpu'
+import { compute, effect, frame, sampler, target, texture } from 'vgpu'
 import closeDepthWgsl from './shaders/close-depth.wgsl'
 import fillBackgroundWgsl from './shaders/fill-background.wgsl'
 import focusWgsl from './shaders/focus.wgsl'
+import nearnessTextureWgsl from './shaders/nearness-texture.wgsl'
 import normalizeDepthWgsl from './shaders/normalize-depth.wgsl'
 import parallaxWgsl from './shaders/parallax.wgsl'
 import reduceRangeWgsl from './shaders/reduce-range.wgsl'
@@ -39,6 +40,11 @@ interface ParallaxParams {
 
 /** Time constant of the focus pull, in seconds. */
 const FOCUS_PULL = 0.18
+
+/** An offscreen target's textures, released ahead of the device (`Target` does not type `destroy`). */
+function destroyTarget(t: Target): void {
+  (t as Target & { destroy?: () => void }).destroy?.()
+}
 
 function bytes(view: Float32Array | Uint32Array | Uint8ClampedArray): Uint8Array<ArrayBuffer> {
   return new Uint8Array(view.buffer as ArrayBuffer, view.byteOffset, view.byteLength)
@@ -86,14 +92,32 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
   const dilater: Compute = compute(gpu, closeDepthWgsl, { label: `${label}-dilate` })
   const eroder: Compute = compute(gpu, closeDepthWgsl, { label: `${label}-erode` })
   const sharpener: Compute = compute(gpu, sharpenDepthWgsl, { label: `${label}-sharpen` })
-  let colour = storage(4, 'colour')
-  let colourBytes = 4
+  /** `nearness` as a filterable texture, which is what the view samples. */
+  const nearnessTexture: Target = target(gpu, {
+    size: [1, 1],
+    format: 'r16float',
+    label: `${label}-nearness-texture`,
+  })
+  const toTexture: Effect = effect(gpu, nearnessTextureWgsl, { label: `${label}-nearness-texture` })
+  const bilinear = sampler(gpu, { magFilter: 'linear', minFilter: 'linear' })
+  const colourTexture = (size: readonly [number, number], name: string, storageBinding = false): Texture => texture(gpu, {
+    kind: '2d',
+    size: [size[0], size[1]],
+    format: 'rgba8unorm',
+    usage: storageBinding
+      ? ['texture_binding', 'storage_binding']
+      : ['texture_binding', 'copy_dst'],
+    label: `${label}-${name}`,
+  })
+  let colour = colourTexture([1, 1], 'colour')
   let colourSize: [number, number] = [1, 1]
   let hasResult = false
   /** The background fill pyramid (`layer: 3` only), allocated on first use. */
   let filler: Compute | undefined
   let pyramid: Buffer | undefined
   let pyramidBytes = 0
+  /** Level 0 of the pyramid as a texture, the photo with the foreground filled in. */
+  let filled: Texture | undefined
   /** The cutoff the pyramid was filled for, or undefined when it is stale. */
   let filledCutoff: number | undefined
 
@@ -164,6 +188,13 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
       sharpened: nearness,
     })
     sharpener.dispatch(groups[0], groups[1])
+    if (nearnessTexture.size[0] !== depthSize[0] || nearnessTexture.size[1] !== depthSize[1])
+      nearnessTexture.resize(depthSize)
+    toTexture.set({
+      uniforms: { size: depthSize },
+      nearness,
+    })
+    frame(gpu, current => current.pass({ target: nearnessTexture }, pass => pass.draw(toTexture)))
   }
 
   /** Fill the background behind everything nearer than `cutoff` (see fill-background.wgsl). */
@@ -188,6 +219,10 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
       pyramid = storage(offset * 4, 'fill')
       pyramidBytes = offset * 4
     }
+    if (filled?.size[0] !== colourSize[0] || filled.size[1] !== colourSize[1]) {
+      filled?.destroy()
+      filled = colourTexture(colourSize, 'filled', true)
+    }
     const run = (mode: number, write: typeof levels[number], read: typeof levels[number]): void => {
       filler!.set({
         uniforms: {
@@ -203,6 +238,7 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
         nearness,
         colour,
         pyramid: pyramid!,
+        filled: filled!,
       })
       filler!.dispatch(Math.ceil(write.size[0] / 8), Math.ceil(write.size[1] / 8))
     }
@@ -215,13 +251,11 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
   }
 
   function setColour(rgba: Uint8ClampedArray, size: [number, number]): void {
-    const needed = size[0] * size[1] * 4
-    if (colourBytes !== needed) {
-      colour.dispose()
-      colour = storage(needed, 'colour')
-      colourBytes = needed
+    if (colour.size[0] !== size[0] || colour.size[1] !== size[1]) {
+      colour.destroy()
+      colour = colourTexture(size, 'colour')
     }
-    colour.write(bytes(rgba))
+    gpu.device.queue.gpu.writeTexture({ texture: colour.gpu }, bytes(rgba), { bytesPerRow: size[0] * 4 }, size)
     colourSize = size
     hasResult = true
     filledCutoff = undefined
@@ -320,12 +354,13 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
           layer: params.layer,
           cutoff: params.cutoff,
         },
-        nearness,
+        nearness: nearnessTexture,
         colour,
         focus_state: focusState,
-        filled: params.layer === 3 && pyramid
-          ? pyramid
+        filled: params.layer === 3 && filled
+          ? filled
           : colour,
+        bilinear,
       })
       frame(currentGpu, current => current.pass({ target: output }, pass => pass.draw(view)))
     },
@@ -340,16 +375,19 @@ export function createParallaxPipeline(gpu: Gpu, label = 'img-auto-parallax'): P
         dilater,
         eroder,
         sharpener,
+        toTexture,
       ])
         kernel.dispose()
       filler?.dispose()
       pyramid?.dispose()
+      filled?.destroy()
+      destroyTarget(nearnessTexture)
       range.dispose()
       focusState.dispose()
       lowNearness.dispose()
       fullNearness.dispose()
       nearness.dispose()
-      colour.dispose()
+      colour.destroy()
     },
   }
 }

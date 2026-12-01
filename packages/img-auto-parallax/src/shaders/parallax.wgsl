@@ -20,13 +20,17 @@ struct Uniforms {
 };
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
-@group(0) @binding(1) var<storage, read> nearness: array<f32>;
-@group(0) @binding(2) var<storage, read> colour: array<u32>;
+// Nearness as r16float, a copy of the compute pipeline's buffer (nearness-texture.wgsl):
+// a texture so the sampler filters it in hardware and reads hit the texture cache.
+@group(0) @binding(1) var nearness: texture_2d<f32>;
+@group(0) @binding(2) var colour: texture_2d<f32>;
 // Eased depth-of-field focus, maintained by focus.wgsl.
 @group(0) @binding(3) var<storage, read> focus_state: array<f32>;
-// The photo with the foreground filled in, at colour resolution (level 0 of the fill pyramid).
-// Only read by layer 3; the other layers bind the colour buffer here.
-@group(0) @binding(4) var<storage, read> filled: array<u32>;
+// The photo with the foreground filled in (fill-background.wgsl).
+// Only read by layer 3; the other layers bind the colour texture here.
+@group(0) @binding(4) var filled: texture_2d<f32>;
+// Bilinear, clamp-to-edge: what the manual 4-tap filter used to do.
+@group(0) @binding(5) var bilinear: sampler;
 
 const MAX_STEPS: i32 = 64;
 /** Half-width, in taps, of the background fill for revealed pixels. */
@@ -38,74 +42,38 @@ const MAX_BLUR: f32 = 0.014;
 const BLUR_TAPS: i32 = 16;
 const GOLDEN_ANGLE: f32 = 2.39996323;
 
-fn nearness_at(texel: vec2i) -> f32 {
-  let size = vec2i(uniforms.depth_size);
-  let c = clamp(texel, vec2i(0), size - vec2i(1));
-  return nearness[u32(c.y) * u32(size.x) + u32(c.x)];
-}
-
+// `textureSampleLevel`, not `textureSample`: the march and the gathers sample in non-uniform control flow.
 fn nearness_sample(uv: vec2f) -> f32 {
-  let p = clamp(uv, vec2f(0.0), vec2f(1.0)) * uniforms.depth_size - vec2f(0.5);
-  let base = floor(p);
-  let f = p - base;
-  let i = vec2i(base);
-  let top = mix(nearness_at(i), nearness_at(i + vec2i(1, 0)), f.x);
-  let bottom = mix(nearness_at(i + vec2i(0, 1)), nearness_at(i + vec2i(1, 1)), f.x);
-  return mix(top, bottom, f.y);
+  return textureSampleLevel(nearness, bilinear, uv, 0.0).r;
 }
 
-fn colour_at(texel: vec2i) -> vec3f {
-  let size = vec2i(uniforms.colour_size);
-  let c = clamp(texel, vec2i(0), size - vec2i(1));
-  let packed = colour[u32(c.y) * u32(size.x) + u32(c.x)];
-  return vec3f(
-    f32(packed & 0xffu),
-    f32((packed >> 8u) & 0xffu),
-    f32((packed >> 16u) & 0xffu),
-  ) / 255.0;
-}
-
-fn filled_at(texel: vec2i) -> vec3f {
-  let size = vec2i(uniforms.colour_size);
-  let c = clamp(texel, vec2i(0), size - vec2i(1));
-  let packed = filled[u32(c.y) * u32(size.x) + u32(c.x)];
-  return vec3f(
-    f32(packed & 0xffu),
-    f32((packed >> 8u) & 0xffu),
-    f32((packed >> 16u) & 0xffu),
-  ) / 255.0;
-}
-
-fn filled_sample(uv: vec2f) -> vec3f {
-  let p = clamp(uv, vec2f(0.0), vec2f(1.0)) * uniforms.colour_size - vec2f(0.5);
-  let base = floor(p);
-  let f = p - base;
-  let i = vec2i(base);
-  let top = mix(filled_at(i), filled_at(i + vec2i(1, 0)), f.x);
-  let bottom = mix(filled_at(i + vec2i(0, 1)), filled_at(i + vec2i(1, 1)), f.x);
-  return mix(top, bottom, f.y);
+/** Nearest texel, for threshold tests that do not need filtering. */
+fn nearness_nearest(uv: vec2f) -> f32 {
+  let size = vec2i(uniforms.depth_size);
+  let c = clamp(vec2i(floor(uv * uniforms.depth_size)), vec2i(0), size - vec2i(1));
+  return textureLoad(nearness, c, 0).r;
 }
 
 fn colour_sample(uv: vec2f) -> vec3f {
-  let p = clamp(uv, vec2f(0.0), vec2f(1.0)) * uniforms.colour_size - vec2f(0.5);
-  let base = floor(p);
-  let f = p - base;
-  let i = vec2i(base);
-  let top = mix(colour_at(i), colour_at(i + vec2i(1, 0)), f.x);
-  let bottom = mix(colour_at(i + vec2i(0, 1)), colour_at(i + vec2i(1, 1)), f.x);
-  return mix(top, bottom, f.y);
+  return textureSampleLevel(colour, bilinear, uv, 0.0).rgb;
+}
+
+fn filled_sample(uv: vec2f) -> vec3f {
+  return textureSampleLevel(filled, bilinear, uv, 0.0).rgb;
 }
 
 struct March {
   s: vec2f,
+  /** Nearness at `s`, so the caller need not sample it again. */
+  n: f32,
   /** 1 when the pixel was hidden in the photo (filled from the background). */
   hole: f32,
   /** Background nearness at the hole's edge. */
   background: f32,
 };
 
-fn hit(s: vec2f) -> March {
-  return March(s, 0.0, 0.0);
+fn hit(s: vec2f, n: f32) -> March {
+  return March(s, n, 0.0, 0.0);
 }
 
 // A surface point s with nearness n appears at u = s + o * (n - focus).
@@ -114,15 +82,16 @@ fn hit(s: vec2f) -> March {
 fn parallax_uv(u: vec2f, o: vec2f) -> March {
   let shift_px = length(o * uniforms.depth_size);
   if (shift_px < 0.01) {
-    return hit(u);
+    return hit(u, nearness_sample(u));
   }
-  let steps = clamp(i32(ceil(shift_px * 2.0)), 4, MAX_STEPS);
+  // About one step per depth texel: the secant step on a hit smooths the surface.
+  let steps = clamp(i32(ceil(shift_px)), 4, MAX_STEPS);
 
   var prev_s = u - o * (1.0 - uniforms.focus);
   var prev_n = nearness_sample(prev_s);
   var prev_diff = prev_n - 1.0;
   if (prev_diff >= 0.0) {
-    return hit(prev_s);
+    return hit(prev_s, prev_n);
   }
   var s = prev_s;
   for (var i = 1; i <= steps; i = i + 1) {
@@ -140,17 +109,17 @@ fn parallax_uv(u: vec2f, o: vec2f) -> March {
         // Two texels further into the background, past the edge's mixed pixels.
         let away = (prev_s - s) * uniforms.depth_size;
         let len = max(length(away), 1e-4);
-        return March(prev_s + away / len * 2.0 / uniforms.depth_size, 1.0, prev_n);
+        return March(prev_s + away / len * 2.0 / uniforms.depth_size, prev_n, 1.0, prev_n);
       }
       // Interpolate between the last miss and this hit for a smooth surface.
       let t = prev_diff / (prev_diff - diff);
-      return hit(mix(prev_s, s, t));
+      return hit(mix(prev_s, s, t), mix(prev_n, n, t));
     }
     prev_s = s;
     prev_n = n;
     prev_diff = diff;
   }
-  return hit(s);
+  return hit(s, prev_n);
 }
 
 // Revealed background: average a short run of background-depth samples across
@@ -167,7 +136,7 @@ fn hole_colour(m: March, o: vec2f) -> vec3f {
       // Fan out across the motion, and a little deeper into the background.
       // The march advances along `o`, so the background side is `-along`.
       let p = m.s + across * f32(k) * 2.0 - along * f32(j) * 3.0;
-      let n = nearness_sample(p);
+      let n = nearness_nearest(p);
       if (n <= m.background + 0.08) {
         let w = 1.0 / (1.0 + abs(f32(k)) * 0.35);
         sum += colour_sample(p) * w;
@@ -200,7 +169,7 @@ fn defocused(s: vec2f, n: f32, aspect: f32) -> vec3f {
     let r = radius * sqrt(k / f32(BLUR_TAPS));
     let a = k * GOLDEN_ANGLE;
     let tap = s + vec2f(cos(a) / aspect, sin(a)) * r;
-    let tap_n = nearness_sample(tap);
+    let tap_n = nearness_nearest(tap);
     let sharper_in_front = tap_n > n + 0.08 && abs(tap_n - focus) < abs(n - focus);
     let w = select(1.0, 0.0, sharper_in_front);
     sum += colour_sample(tap) * w;
@@ -278,7 +247,7 @@ fn fs_main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
   let m = parallax_uv(u, o);
   let s = m.s;
-  let n = nearness_sample(s);
+  let n = m.n;
   var rgb: vec3f;
   if (uniforms.view > 0.5) {
     rgb = vec3f(0.04 + 0.92 * select(n, m.background, m.hole > 0.5));

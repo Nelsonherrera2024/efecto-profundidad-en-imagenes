@@ -119,12 +119,14 @@ const attributes = [
   ['smoothing', '150', 'Easing time constant in ms. 0 follows the input immediately.'],
   ['invert', 'false', 'Reverse the direction of motion.'],
   ['resolution', '518', 'Long side of the model input in px. Higher is sharper and slower.'],
+  ['cache-model', 'configure()', 'Where the model this image downloads is kept across visits: `cache-api` (Cache API), `indexeddb`, or `none` (only the HTTP cache). Overrides `configure({ cacheModel })`.'],
+  ['cache-depth-map', 'configure()', 'Where this image\'s estimated depth map is kept across visits: `session` (sessionStorage), `indexeddb`, or `none`. A stored map needs no model at all. Overrides `configure({ cacheDepthMap })`.'],
   ['view', 'image', '`depth` shows the depth map (near is bright), still with parallax.'],
 ] as const
 
 const members = [
   ['setPointer(x, y)', 'Steer it yourself, x and y in −1…1. setPointer(null) releases control.'],
-  ['refresh()', 'Re-run depth estimation for the current image. Otherwise depth is estimated once per image and shared by every element showing it.'],
+  ['refresh()', 'Re-run depth estimation for the current image, also bypassing (and replacing) a stored depth map. Otherwise depth is estimated once per image and shared by every element showing it.'],
   ['state', 'static · loading · ready · unsupported · error, reflected as data-state.'],
   ['parallax-ready', 'Event: depth is ready and the effect is live.'],
   ['parallax-error', 'Event: fell back to a static image; detail is { state, error }.'],
@@ -308,6 +310,12 @@ const precompileOptions = [
   ['cacheFile', 'node_modules/.cache/…', 'Where the manifest of content hashes, model and resolution lives (plugin and Node only).'],
 ] as const
 
+const perf = {
+  headers: code('perf.headers'),
+  cache: code('perf.cache'),
+  attributes: code('perf.attributes'),
+}
+
 const configureCode = code('configure')
 
 const stylingCode = code('styling')
@@ -335,7 +343,7 @@ const stylingCode = code('styling')
 
   <main class="overflow-x-clip">
     <!-- hero: a normal framed image on the page background -->
-    <header class="mx-auto px-4 py-14 gap-10 grid max-w-[1320px] min-h-[calc(100svh-56px)] w-full items-center sm:px-6 lg:gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.55fr)]">
+    <header class="mx-auto px-4 py-14 gap-10 grid max-w-[1320px] min-h-[calc(100svh-56px)] w-full items-center grid-cols-[minmax(0,1fr)] sm:px-6 lg:gap-12 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.55fr)]">
       <div>
         <h1 class="text-[clamp(36px,3.9vw,56px)] text-[var(--strong)] leading-none tracking-[-0.01em] font-normal font-serif m-0 whitespace-nowrap">
           img-auto-parallax
@@ -632,6 +640,76 @@ const stylingCode = code('styling')
                 <span class="text-[12px] text-[var(--faint)] font-mono">{{ fallback }}</span>
                 <span class="text-sm muted leading-relaxed" v-html="inline(description)" />
               </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- performance -->
+      <div id="performance" class="mt-24">
+        <div class="mb-10 text-center">
+          <h3 class="heading text-[clamp(26px,3.6vw,36px)]">
+            Performance best practices
+          </h3>
+          <p class="subheading mt-4">
+            A model is tens of MB and a live estimate takes a moment. Ship less, download it once, and estimate each photo only once.
+          </p>
+        </div>
+
+        <div class="gap-8 grid">
+          <div class="gap-3 grid md:gap-8 md:grid-cols-[220px_minmax(0,1fr)]">
+            <div class="gap-1 grid content-start md:pt-2">
+              <span class="label">01 · static images</span>
+              <span class="text-[17px]">precompile</span>
+              <span class="text-sm muted">the biggest win</span>
+            </div>
+            <p class="muted text-[15px] leading-relaxed m-0 md:pt-2">
+              Photos you ship with the site (in <code>public/</code>, a CMS export, a static build) never change between visitors: <a href="#precompile" class="text-[var(--text)] underline underline-offset-3">precompile their depth maps</a> and set <code>src-depth</code>.
+              The page then loads a few dozen KB per photo instead of the model, ONNX Runtime and wasm, and the effect is ready as soon as the image is. Keep the live model for images you only know at runtime, like uploads.
+            </p>
+          </div>
+
+          <div class="gap-3 grid md:gap-8 md:grid-cols-[220px_minmax(0,1fr)]">
+            <div class="gap-1 grid content-start md:pt-2">
+              <span class="label">02 · http cache</span>
+              <span class="text-[17px]">cache headers</span>
+              <span class="text-sm muted">.onnx · .wasm</span>
+            </div>
+            <div class="gap-3 grid">
+              <CodeBlock filename="_headers" line-numbers :code="perf.headers" />
+              <p class="text-sm muted leading-relaxed m-0">
+                The models are plain files fetched from your server, so the browser's HTTP cache does the rest once they carry a long <code>Cache-Control</code>. Bundlers such as Vite emit them under content-hashed names, so <code>immutable</code> is safe; serve un-hashed copies with a shorter <code>max-age</code>.
+                The CDN build gets long-lived caching when you pin an exact version. Browsers still evict large files from the HTTP cache under pressure, which is what the next option covers.
+              </p>
+            </div>
+          </div>
+
+          <div class="gap-3 grid md:gap-8 md:grid-cols-[220px_minmax(0,1fr)]">
+            <div class="gap-1 grid content-start md:pt-2">
+              <span class="label">03 · browser storage</span>
+              <span class="text-[17px]">cache models &amp; depth</span>
+              <span class="text-sm muted">configure() · off by default</span>
+            </div>
+            <div class="gap-3 grid">
+              <CodeBlock filename="main.ts" line-numbers :code="perf.cache" />
+              <p class="text-sm muted leading-relaxed m-0">
+                <code>cacheModel</code> keeps the downloaded model in the Cache API or IndexedDB, so later visits start without the network. Neither expires on its own; each model keeps one copy, and a new version (a new URL) replaces the old one. <code>cacheDepthMap</code> keeps each estimated depth map: on the next visit the image renders like a precompiled one and the model is not loaded at all.
+                <code>session</code> lasts until the tab closes and fits about a dozen maps (sessionStorage holds ~5 MB); <code>indexeddb</code> lasts until cleared. Maps are keyed by model, resolution and image URL, so give changed images a new URL (or call <code>refresh()</code>). Any storage failure (quota, private browsing) simply falls back to computing again.
+              </p>
+            </div>
+          </div>
+
+          <div class="gap-3 grid md:gap-8 md:grid-cols-[220px_minmax(0,1fr)]">
+            <div class="gap-1 grid content-start md:pt-2">
+              <span class="label">04 · per image</span>
+              <span class="text-[17px]">attributes</span>
+              <span class="text-sm muted">cache-model · cache-depth-map</span>
+            </div>
+            <div class="gap-3 grid">
+              <CodeBlock filename="index.html" line-numbers :code="perf.attributes" />
+              <p class="text-sm muted leading-relaxed m-0">
+                Both options also work per image, and win over <code>configure()</code>; <code>none</code> opts an image out. Models are shared by every image, so <code>cache-model</code> applies when that image is the one that downloads it. <code>cache-depth-map</code> is ignored with <code>src-depth</code>, which is already precomputed.
+              </p>
             </div>
           </div>
         </div>

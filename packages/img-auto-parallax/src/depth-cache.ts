@@ -2,8 +2,11 @@ import type { Buffer, Compute, Gpu } from 'vgpu'
 import type { DepthModelSpec } from './models'
 import type { PrecompiledFrame, PreparedFrame } from './preprocess'
 import type { ModelSession } from './runtime'
+import type { StoredDepthMap } from './storage'
 import { compute } from 'vgpu'
+import { normalizeDepth } from './depth-map'
 import copyDepthWgsl from './shaders/copy-depth.wgsl'
+import { quantizeNearness } from './storage'
 
 /** A model's raw output, kept on the GPU, with the frame it was estimated from. */
 export interface ModelDepth {
@@ -106,6 +109,11 @@ export function getDepth(key: string, create: () => Promise<CachedDepth>): Promi
   return entry.promise
 }
 
+/** Whether a result for `key` is held (or being computed). */
+export function hasDepth(key: string): boolean {
+  return entries.has(key)
+}
+
 /** Whether a result was evicted (its GPU buffer freed) before it could be used. */
 export function isDisposed(value: CachedDepth): boolean {
   return disposedValues.has(value)
@@ -134,7 +142,8 @@ export async function estimateDepth(
     const count = prepared.depthSize[0] * prepared.depthSize[1]
     const copy = gpu.device.createBuffer({
       size: Math.max(4, count * 4),
-      usage: ['storage', 'copy_dst'],
+      // copy_src: read back to persist it (`cache-depth-map`).
+      usage: ['storage', 'copy_dst', 'copy_src'],
       label: 'img-auto-parallax-depth-cache',
     })
     try {
@@ -169,4 +178,11 @@ export async function estimateDepth(
   if (!result)
     throw new Error('[img-auto-parallax] the model produced no depth.')
   return result
+}
+
+/** A model result read back from the GPU as 0..1 nearness, in its stored 8-bit form. */
+export async function readModelDepth(result: ModelDepth): Promise<StoredDepthMap> {
+  const [width, height] = result.frame.depthSize
+  const raw = new Float32Array(await result.depth.read(width * height * 4))
+  return quantizeNearness(normalizeDepth(raw, result.model.output), width, height)
 }

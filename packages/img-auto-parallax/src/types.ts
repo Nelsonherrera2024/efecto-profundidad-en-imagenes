@@ -2,11 +2,13 @@
 // wrappers, config files) without loading the element or its runtime.
 
 import type { DepthModelPreset } from './models'
+import type { DepthMapCache, ModelCache } from './storage'
 
 export type { ImgAutoParallaxElement } from './element'
 export type { GyroPermission } from './gyro'
 export type { DepthModelOption, DepthModelPreset, DepthModelSpec } from './models'
 export type { ImgAutoParallaxConfig, ModelProgress } from './runtime'
+export type { DepthMapCache, ModelCache } from './storage'
 
 /**
  * - `static`      plain image: disabled, or out of view (GPU resources released)
@@ -85,6 +87,10 @@ export interface ParallaxOptions {
   layer?: ParallaxLayer
   /** Nearness threshold between `layer="foreground"` and `layer="background"` (0–1, default 0.6). */
   cutoff?: number
+  /** Where the model this element downloads is kept across page loads. Defaults to `configure({ cacheModel })`. */
+  cacheModel?: ModelCache | null
+  /** Where this element's estimated depth map is kept across page loads. Defaults to `configure({ cacheDepthMap })`. */
+  cacheDepthMap?: DepthMapCache | null
 }
 
 /** `detail` of the `parallax-error` event. */

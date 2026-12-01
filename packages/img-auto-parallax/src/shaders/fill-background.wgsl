@@ -7,6 +7,7 @@
 // - 1 push: level k → k+1, a weighted 2×2 average
 // - 2 pull: level k+1 → k, holes take the coarser level's colour
 // - pull runs from the top down, so level 0 ends up opaque everywhere
+// Level 0 is also written to `filled`, the texture parallax.wgsl samples.
 struct Uniforms {
   /** Size of the level written. */
   size: vec2u,
@@ -24,8 +25,9 @@ struct Uniforms {
 
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 @group(0) @binding(1) var<storage, read> nearness: array<f32>;
-@group(0) @binding(2) var<storage, read> colour: array<u32>;
+@group(0) @binding(2) var colour: texture_2d<f32>;
 @group(0) @binding(3) var<storage, read_write> pyramid: array<u32>;
+@group(0) @binding(4) var filled: texture_storage_2d<rgba8unorm, write>;
 
 fn unpack(p: u32) -> vec4f {
   return vec4f(
@@ -62,7 +64,7 @@ fn seed(id: vec2i) -> vec4f {
     }
   }
   let weight = 1.0 - smoothstep(uniforms.cutoff - 0.06, uniforms.cutoff - 0.02, near);
-  let rgb = unpack(colour[u32(id.y) * u32(size.x) + u32(id.x)]).rgb;
+  let rgb = textureLoad(colour, id, 0).rgb;
   return vec4f(rgb, weight);
 }
 
@@ -113,4 +115,8 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     default: { out = pull(id); }
   }
   pyramid[uniforms.offset + gid.y * uniforms.size.x + gid.x] = pack(out);
+  // Seed, then pull, write level 0 (push never does): the last write is the filled photo.
+  if (uniforms.offset == 0u) {
+    textureStore(filled, id, vec4f(out.rgb, 1.0));
+  }
 }
