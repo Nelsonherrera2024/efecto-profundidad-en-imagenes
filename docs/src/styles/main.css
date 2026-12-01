@@ -1,6 +1,13 @@
 /* Declared first so page styles win over ui-sdk's behaviour CSS. */
 @layer ui-sdk;
 
+/* ui-sdk adds its CSS once a component mounts; keep closed parts hidden in the prerendered page until then. */
+@layer ui-sdk {
+  :where([data-slot][hidden]:not([hidden='until-found'])) {
+    display: none !important;
+  }
+}
+
 :root {
   --bg: #000;
   --bg-raised: #0a0a0a;

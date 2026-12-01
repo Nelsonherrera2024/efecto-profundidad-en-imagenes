@@ -38,6 +38,11 @@ export default defineConfig({
       },
     ],
   },
+  ssgOptions: {
+    // The library's element extends HTMLElement: render with jsdom's globals.
+    mock: true,
+    formatting: 'minify',
+  },
   optimizeDeps: {
     exclude: ['onnxruntime-web'],
   },

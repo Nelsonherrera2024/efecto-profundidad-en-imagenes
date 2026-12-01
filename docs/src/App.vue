@@ -268,6 +268,14 @@ function showHero(index: number): void {
   restartHero()
 }
 onMounted(() => {
+  // The page is prerendered: an element can finish (or fall back) while the HTML hydrates,
+  // before the listeners above exist, so catch up on what already happened.
+  heroFigure.value!.querySelectorAll('img-auto-parallax').forEach((element, index) => {
+    if (element.complete && element.naturalWidth)
+      heroLoaded.value[index] = true
+    if (['ready', 'unsupported', 'error'].includes(element.state))
+      heroSettled.value[index] = true
+  })
   heroObserver = new IntersectionObserver(([entry]) => {
     heroInView.value = !!entry?.isIntersecting
   }, { threshold: 0.5 })

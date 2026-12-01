@@ -106,8 +106,12 @@ const modelOptions = (Object.keys(MODEL_PRESETS) as (keyof typeof MODEL_PRESETS)
 /** Uploads have no precompiled map, so they still use the model. */
 const usingPrecompiled = computed(() => settings.precompiled && !!depthFor(current.value.src))
 
+/** Known once mounted: the prerendered page cannot tell, so it starts out hopeful. */
+const webGpu = ref(true)
+onMounted(() => (webGpu.value = hasWebGpu()))
+
 const statusLabel = computed(() => {
-  if (!hasWebGpu())
+  if (!webGpu.value)
     return 'no webgpu · plain <img>'
   const precompiled = usingPrecompiled.value
   switch (state.value) {
