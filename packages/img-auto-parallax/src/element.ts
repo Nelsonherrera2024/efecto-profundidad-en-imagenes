@@ -900,8 +900,16 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     const width = this.offsetWidth
     const height = this.offsetHeight
     this.#box = [width, height]
-    if (width > 0 && height > 0)
-      view.output.resize([width, height])
+    if (width > 0 && height > 0) {
+      // Size the surface in device pixels, the way its own auto-resize does. Given CSS
+      // pixels, the next frame is drawn for that size, then auto-resize grows the canvas
+      // under it: above 1x the picture stays in the top-left corner until the next redraw.
+      const dpr = view.output.dpr
+      view.output.resize([
+        Math.round(this.#canvas.clientWidth * dpr),
+        Math.round(this.#canvas.clientHeight * dpr),
+      ])
+    }
     this.#readLayout()
     this.#requestRedraw()
   }
