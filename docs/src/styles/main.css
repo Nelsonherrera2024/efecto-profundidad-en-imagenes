@@ -401,6 +401,13 @@ img-auto-parallax {
 
 /* ---- hero ------------------------------------------------------------------- */
 
+/* Keep the photo anchored when a wrapped motion notice makes the final row taller. */
+@media (hover: none) and (pointer: coarse) {
+  .hero-header {
+    align-content: start;
+  }
+}
+
 /* Registered so the frame eases between photo shapes instead of jumping. */
 @property --hero-ratio {
   syntax: '<number>';
