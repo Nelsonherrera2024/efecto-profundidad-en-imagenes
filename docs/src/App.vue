@@ -320,6 +320,7 @@ const stylingCode = code('styling')
       <a href="#" class="text-[22px] text-[var(--strong)] leading-none font-serif">img-auto-parallax</a>
       <div class="text-sm muted gap-5 hidden items-center md:flex">
         <a href="#playground" class="transition hover:text-[var(--text)]">Playground</a>
+        <a href="#breakdown" class="transition hover:text-[var(--text)]">How it Works</a>
         <a href="#usage" class="transition hover:text-[var(--text)]">Installation</a>
         <a href="#api" class="transition hover:text-[var(--text)]">API</a>
         <a href="#examples" class="transition hover:text-[var(--text)]">Examples</a>
@@ -339,8 +340,8 @@ const stylingCode = code('styling')
         <h1 class="text-[clamp(36px,3.9vw,56px)] text-[var(--strong)] leading-none tracking-[-0.01em] font-normal font-serif m-0 whitespace-nowrap">
           img-auto-parallax
         </h1>
-        <p class="text-[clamp(22px,2.4vw,30px)] text-[var(--strong)] leading-[1.3] font-light m-0 mt-5">
-          An &lt;img&gt; drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device.
+        <p class="text-[clamp(20px,2vw,26px)] text-[var(--strong)] leading-[1.3] font-light m-0 mt-5">
+          An &lt;img&gt; drop-in WebComponent that brings any photo to life, right on the device.
         </p>
         <div class="mt-8 max-w-[25rem] w-full">
           <div class="text-[15px] flex gap-2 items-center" role="tablist" aria-label="Install with">
