@@ -106,6 +106,8 @@ Every `<img>` attribute is forwarded to the inner image (`src`, `srcset`, `sizes
 | `smoothing` | `150` | Easing time constant in ms. 0 follows the input immediately. |
 | `invert` | `false` | Reverse the direction of motion. |
 | `resolution` | `518` | Long side of the model input in px. Higher is sharper and slower. |
+| `cache-model` | `configure()` | Where the model this element downloads is kept across visits: `cache-api` (Cache API), `indexeddb`, or `none` (only the HTTP cache). Overrides `configure({ cacheModel })`. |
+| `cache-depth-map` | `configure()` | Where this element's estimated depth map is kept across visits: `session` (sessionStorage), `indexeddb`, or `none`. A stored map needs no model at all. Overrides `configure({ cacheDepthMap })`; ignored with `src-depth`. |
 | `view` | `image` | `depth` shows the depth map (near is bright), still with parallax. |
 | `layer` | `image` | `foreground` draws only what is nearer than `cutoff`, transparent elsewhere. `background` draws the rest, with the foreground filled in. `flat` draws the whole photo moving rigidly with a `foreground` copy. |
 | `cutoff` | `0.6` | Nearness threshold (0–1) between `layer="foreground"` and `layer="background"`. |
@@ -113,7 +115,7 @@ Every `<img>` attribute is forwarded to the inner image (`src`, `srcset`, `sizes
 ## Methods, properties and events
 
 - `setPointer(x, y)`: steer it yourself, x and y in −1…1 (use with `trigger="manual"`). `setPointer(null)` releases control.
-- `refresh()`: re-run depth estimation for the current image. Depth is otherwise estimated once per image (and model and resolution) and shared by every element showing it.
+- `refresh()`: re-run depth estimation for the current image, also bypassing (and replacing) a stored depth map. Depth is otherwise estimated once per image (and model and resolution) and shared by every element showing it.
 - `state`: `static` · `loading` · `ready` · `unsupported` · `error`, reflected as the `data-state` attribute.
 - `parallax-ready` event: depth is ready and the effect is live.
 - `parallax-error` event: fell back to a static image; `detail` is `{ state, error }`.
@@ -130,6 +132,10 @@ configure({
   // 'depth-anything' | 'midas' | 'fastdepth' | name | spec
   model: 'depth-anything',
   onProgress: ({ loaded, total }) => console.log(loaded / total),
+  // keep models across visits: 'cache-api' | 'indexeddb' | 'none' (default)
+  cacheModel: 'cache-api',
+  // keep estimated depth maps: 'session' (sessionStorage) | 'indexeddb' | 'none' (default)
+  cacheDepthMap: 'indexeddb',
 })
 
 // start loading before any image is visible
@@ -138,7 +144,7 @@ preload()
 await isSupported()
 ```
 
-Also exported: `defineImgAutoParallax(tag?)`, `ImgAutoParallaxElement`, `DEFAULTS`, `hasWebGpu()`, `registerModel()`, `listModels()`, `MODEL_PRESETS`, `DEFAULT_MODEL`, `getGyroPermission()`, `requestGyroPermission()`, `onGyroPermissionChange()`, `prefersGyro()`.
+Also exported: `clearCache()` (removes every stored model and depth map), `defineImgAutoParallax(tag?)`, `ImgAutoParallaxElement`, `DEFAULTS`, `hasWebGpu()`, `registerModel()`, `listModels()`, `MODEL_PRESETS`, `DEFAULT_MODEL`, `getGyroPermission()`, `requestGyroPermission()`, `onGyroPermissionChange()`, `prefersGyro()`.
 
 Types live in `img-auto-parallax/types`, which has no runtime code, so it is safe to import anywhere (SSR, framework wrappers):
 
@@ -150,7 +156,7 @@ const options: ParallaxOptions = { strength: 0.05, trigger: 'page-hover gyro', l
 Object.assign(document.querySelector('img-auto-parallax')!, options)
 ```
 
-It also exports `ParallaxState`, `ParallaxTrigger`, `ParallaxIdle`, `ParallaxView`, `ParallaxLayer`, `ParallaxErrorDetail` (the `parallax-error` event's `detail`), `ImgAutoParallaxEventMap`, `ImgAutoParallaxElement`, `ImgAutoParallaxConfig`, `ModelProgress`, `GyroPermission` and the model types. The main entry re-exports them too.
+It also exports `ParallaxState`, `ParallaxTrigger`, `ParallaxIdle`, `ParallaxView`, `ParallaxLayer`, `ParallaxErrorDetail` (the `parallax-error` event's `detail`), `ImgAutoParallaxEventMap`, `ImgAutoParallaxElement`, `ImgAutoParallaxConfig`, `ModelProgress`, `ModelCache`, `DepthMapCache`, `GyroPermission` and the model types. The main entry re-exports them too.
 
 ## Styling
 
@@ -247,6 +253,42 @@ Options (plugin, CLI flags and Node):
 | `suffix` | `.depth.png` | Replaces the image extension: `sheep.jpg` → `sheep.depth.png`, written next to it. |
 | `force` | `false` | Regenerate even when an image is unchanged. |
 | `cacheFile` | `node_modules/.cache/…` | Where the manifest of content hashes, model and resolution lives (plugin and Node only). |
+
+## Performance best practices
+
+A model is tens of MB and a live estimate takes a moment. In order of impact:
+
+1. Precompile depth maps for static images. Photos shipped with the site (`public/`, a CMS export, a static build) are the same for every visitor: generate their maps at build time (see "Precompiled depth maps") and set `src-depth`. The page then loads a few dozen KB per photo and no model, ONNX Runtime or wasm. Keep the live model for images only known at runtime, such as uploads.
+2. Serve the models with long cache headers. They are plain files fetched from your server, so the browser's HTTP cache keeps them when the response allows it. Bundlers (Vite) emit them under content-hashed names, so `immutable` is safe; give un-hashed copies a shorter `max-age`. The CDN build gets long-lived caching when you pin an exact version.
+
+```ini
+# _headers (Netlify, Cloudflare Pages); the same header works anywhere
+/assets/*.onnx
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*.wasm
+  Cache-Control: public, max-age=31536000, immutable
+```
+
+3. Cache models and depth maps in browser storage (off by default). `cacheModel` keeps the downloaded model in the Cache API or IndexedDB, which survives the HTTP cache evicting large files. Neither expires on its own (only `clearCache()`, the user clearing site data, or the browser evicting the origin under storage pressure removes it); each model keeps one copy, and a new version (a new URL) replaces the old one. `cacheDepthMap` keeps each estimated depth map, so on the next visit the image renders like a precompiled one and the model is not loaded at all. `session` lasts until the tab closes and fits about a dozen maps (sessionStorage holds ~5 MB); `indexeddb` lasts until cleared. Maps are keyed by model, resolution and image URL: give a changed image a new URL, or call `refresh()`. Storage failures (quota, private browsing) fall back to computing again.
+
+```ts
+import { clearCache, configure } from 'img-auto-parallax'
+
+configure({
+  cacheModel: 'cache-api', // 'cache-api' | 'indexeddb' | 'none'
+  cacheDepthMap: 'indexeddb', // 'session' | 'indexeddb' | 'none'
+})
+
+// wipe everything stored, e.g. from a settings page
+await clearCache()
+```
+
+4. Override per image with attributes; they win over `configure()`, and `none` opts an image out. Models are shared by every element, so `cache-model` applies when that element is the one that downloads the model.
+
+```html
+<img-auto-parallax src="/uploads/avatar.jpg" cache-model="indexeddb" cache-depth-map="session"></img-auto-parallax>
+<img-auto-parallax src="/live/frame.jpg" cache-depth-map="none"></img-auto-parallax>
+```
 
 ## Depth effect (lock-screen style)
 

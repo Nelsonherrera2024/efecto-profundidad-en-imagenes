@@ -2,9 +2,11 @@ import type { Buffer, Gpu } from 'vgpu'
 import type { DepthModelOption, DepthModelSpec } from './models'
 import type { Ort, OrtSession, OrtTensor } from './ort'
 import type { PreparedFrame } from './preprocess'
+import type { DepthMapCache, ModelCache } from './storage'
 import { DEFAULT_MODEL, resolveModel } from './models'
 import { adoptOrtDevice, assertGpuTensor, createSession, fetchModel, loadOrt, withWrappedTensor } from './ort'
 import { createPreprocessor } from './preprocess'
+import { readModel, writeModel } from './storage'
 
 export interface ModelProgress {
   /** URL of the model being downloaded. */
@@ -23,11 +25,33 @@ export interface ImgAutoParallaxConfig {
   model: DepthModelOption
   /** Override where ONNX Runtime loads its `.wasm` files from. Only read before the first load. */
   wasmPaths?: string
-  /** Model download progress. */
+  /** Model download progress. A model read from `cacheModel` reports once, complete. */
   onProgress?: (progress: ModelProgress) => void
+  /**
+   * Keep downloaded models across page loads: `'cache-api'` (Cache API), `'indexeddb'`,
+   * or `'none'` / `false` (default: only the browser's HTTP cache).
+   * An element's `cache-model` attribute overrides it.
+   */
+  cacheModel?: ModelCache | false
+  /**
+   * Keep estimated depth maps across page loads, so a later visit shows the effect
+   * without loading the model: `'session'` (sessionStorage), `'indexeddb'`,
+   * or `'none'` / `false` (default). An element's `cache-depth-map` attribute overrides it.
+   */
+  cacheDepthMap?: DepthMapCache | false
 }
 
 const config: ImgAutoParallaxConfig = { model: DEFAULT_MODEL }
+
+/** The global model cache, as a {@link ModelCache}. */
+export function getModelCache(): ModelCache {
+  return config.cacheModel || 'none'
+}
+
+/** The global depth map cache, as a {@link DepthMapCache}. */
+export function getDepthMapCache(): DepthMapCache {
+  return config.cacheDepthMap || 'none'
+}
 
 interface Core {
   ort: Ort
@@ -143,14 +167,22 @@ function getCore(): Promise<Core> {
   return core
 }
 
-/** The shared session for a model, created on first use and cached. */
-export async function getModelSession(option: DepthModelOption): Promise<ModelSession> {
+/**
+ * The shared session for a model, created on first use and cached in memory.
+ * `cache` decides where the model file is kept across page loads; it only
+ * matters to the call that downloads it.
+ */
+export async function getModelSession(option: DepthModelOption, cache: ModelCache = getModelCache()): Promise<ModelSession> {
   const { ort, supportsF16 } = await getCore()
   const model = resolveModel(option, supportsF16)
   const key = String(model.url)
   let session = sessions.get(key)
   if (!session) {
-    session = createModelSession(ort, model, key, supportsF16)
+    // A model's storage slot: its name, or its URL for an inline spec.
+    const slot = typeof option === 'string'
+      ? option
+      : key
+    session = createModelSession(ort, model, key, supportsF16, cache, slot)
     sessions.set(key, session)
     // Let a failed download be retried later.
     session.catch((error) => {
@@ -161,11 +193,23 @@ export async function getModelSession(option: DepthModelOption): Promise<ModelSe
   return session
 }
 
-async function createModelSession(ort: Ort, model: DepthModelSpec, key: string, supportsF16: boolean): Promise<ModelSession> {
+/** The model file: from `cache` when stored there, otherwise downloaded (and stored in `slot`). */
+async function loadModelBytes(key: string, cache: ModelCache, slot: string): Promise<Uint8Array> {
+  const onProgress = config.onProgress
+  const stored = await readModel(cache, slot, key)
+  if (stored) {
+    onProgress?.({ url: key, loaded: stored.byteLength, total: stored.byteLength })
+    return stored
+  }
+  const bytes = await fetchModel(key, onProgress && ((loaded, total) => onProgress({ url: key, loaded, total })))
+  void writeModel(cache, slot, key, bytes)
+  return bytes
+}
+
+async function createModelSession(ort: Ort, model: DepthModelSpec, key: string, supportsF16: boolean, cache: ModelCache, slot: string): Promise<ModelSession> {
   if (model.requiresF16 && !supportsF16)
     throw new Error(`${model.label ?? key} needs the WebGPU "shader-f16" feature, which this GPU lacks.`)
-  const onProgress = config.onProgress
-  const bytes = await fetchModel(key, onProgress && ((loaded, total) => onProgress({ url: key, loaded, total })))
+  const bytes = await loadModelBytes(key, cache, slot)
   const session: OrtSession = await createSession(ort, bytes, model.label ?? key, { logSeverityLevel: 3 })
   sharedGpu ??= adoptOrtDevice(ort)
   const gpu = await sharedGpu

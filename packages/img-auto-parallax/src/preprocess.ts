@@ -1,5 +1,7 @@
 import type { DepthModelSpec } from './models'
+import type { StoredDepthMap } from './storage'
 import { rgbaToNearness } from './depth-map'
+import { dequantizeNearness } from './storage'
 
 const IMAGENET_MEAN = [0.485, 0.456, 0.406] as const
 const IMAGENET_STD = [0.229, 0.224, 0.225] as const
@@ -145,21 +147,39 @@ export interface PrecompiledFrame {
 
 let precompiledScratch: { display: Scratch, depth: Scratch } | undefined
 
-/** Colour at display size plus a decoded depth map (red channel, near = bright). */
-export function readPrecompiled(source: CanvasImageSource, depthMap: CanvasImageSource): PrecompiledFrame {
-  precompiledScratch ??= {
+function getPrecompiledScratch(): { display: Scratch, depth: Scratch } {
+  return precompiledScratch ??= {
     display: createScratch(),
     depth: createScratch(),
   }
+}
+
+/** Colour at display size, as kept on the GPU. */
+function readColour(source: CanvasImageSource): Pick<PrecompiledFrame, 'rgba' | 'colourSize'> {
   const [width, height] = sourceSize(source)
   if (!width || !height)
     throw new Error('[img-auto-parallax] source has no intrinsic size.')
   const colourSize = fitWithin(width, height, MAX_COLOUR_SIDE)
-  const rgba = drawScaled(precompiledScratch.display, source, colourSize[0], colourSize[1])
+  const rgba = drawScaled(getPrecompiledScratch().display, source, colourSize[0], colourSize[1])
+  return { rgba, colourSize }
+}
+
+/** Colour at display size plus a depth map stored by `cache-depth-map`. */
+export function readStored(source: CanvasImageSource, map: StoredDepthMap): PrecompiledFrame {
+  return {
+    ...readColour(source),
+    nearness: dequantizeNearness(map),
+    depthSize: [map.width, map.height],
+  }
+}
+
+/** Colour at display size plus a decoded depth map (red channel, near = bright). */
+export function readPrecompiled(source: CanvasImageSource, depthMap: CanvasImageSource): PrecompiledFrame {
+  const { rgba, colourSize } = readColour(source)
   const [dw, dh] = sourceSize(depthMap)
   if (!dw || !dh)
     throw new Error('[img-auto-parallax] depth map has no intrinsic size.')
-  const depthRgba = drawScaled(precompiledScratch.depth, depthMap, dw, dh)
+  const depthRgba = drawScaled(getPrecompiledScratch().depth, depthMap, dw, dh)
   return {
     nearness: rgbaToNearness(depthRgba, dw * dh),
     depthSize: [dw, dh],
