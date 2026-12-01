@@ -6,7 +6,6 @@
     "dev": "vite",
     "build": "vite-ssg build",
     "preview": "vite preview",
-    "test:hero": "vitest run --config test/hero.config.ts",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
@@ -21,13 +20,11 @@
     "@types/node": "catalog:types",
     "@vitejs/plugin-vue": "catalog:docs",
     "@webgpu/types": "catalog:types",
-    "playwright-core": "catalog:testing",
     "shiki": "catalog:docs",
     "unocss": "catalog:docs",
     "vgpu": "catalog:prod",
     "vite": "catalog:cli",
     "vite-ssg": "catalog:docs",
-    "vitest": "catalog:testing",
     "vue-tsc": "catalog:docs"
   }
 }
