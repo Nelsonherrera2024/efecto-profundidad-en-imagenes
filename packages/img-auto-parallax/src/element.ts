@@ -5,7 +5,8 @@ import type { DepthModelOption } from './models'
 import type { ParallaxPipeline } from './pipeline'
 import type { ModelSession } from './runtime'
 import type { DepthMapCache, ModelCache, StoredDepthMap } from './storage'
-import type { ImgAutoParallaxEventMap, ParallaxDepthSource, ParallaxErrorDetail, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxSource, ParallaxState, ParallaxStats, ParallaxTrigger, ParallaxView } from './types'
+import type { ResolvedTrigger } from './trigger'
+import type { ImgAutoParallaxEventMap, ParallaxDepthSource, ParallaxErrorDetail, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxSource, ParallaxState, ParallaxStats, ParallaxTrigger, ParallaxTriggerTarget, ParallaxView } from './types'
 import { surface } from 'vgpu'
 import { estimateDepth, forgetDepth, getDepth, hasDepth, isDisposed, readModelDepth } from './depth-cache'
 import { CENTRED, fitTransform, parseObjectPosition } from './fit'
@@ -17,18 +18,8 @@ import { readPrecompiled, readStored } from './preprocess'
 import { configEvents, getDefaultModel, getDepthMapCache, getModelCache, getModelSession, getRenderGpu, hasWebGpu, warnWebGpuUnavailable } from './runtime'
 import { scrollProgress, subscribeScroll } from './scroll'
 import { DEPTH_MAP_CACHES, MODEL_CACHES, readDepthMap, writeDepthMap } from './storage'
+import { DEPRECATED_TRIGGERS, documentScrollProgress, parseTriggerTarget, resolveTrigger, triggerTokens } from './trigger'
 import { clamp1, dimensionToCss, easeFactor, parseEnum, parseNumber } from './utils'
-
-type ParallaxInput = 'self-hover' | 'page-hover' | 'gyro' | 'scroll'
-const TRIGGERS: readonly ParallaxTrigger[] = [
-  'auto',
-  'self-hover',
-  'page-hover',
-  'gyro',
-  'scroll',
-  'both',
-  'manual',
-]
 
 const IDLES: readonly ParallaxIdle[] = ['none', 'sway']
 
@@ -161,6 +152,9 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     'smoothing',
     'resolution',
     'trigger',
+    'trigger-target',
+    'trigger-hover-target',
+    'trigger-scroll-target',
     'multiplier',
     'invert',
     'idle',
@@ -191,6 +185,8 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #unsubscribeGyro: (() => void) | undefined
   #unsubscribePage: (() => void) | undefined
   #unsubscribeScroll: (() => void) | undefined
+  /** With a `document` or selector hover target: the pointer is inside that target. */
+  #hoverInside = false
   /** Where the pointer is over this image (0..1), for depth-of-field focus; null when not over it. */
   #focusUv: [number, number] | null = null
   #fit: ObjectFit = 'fill'
@@ -344,6 +340,28 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   }
 
   set trigger(value: ParallaxTrigger) { this.setAttribute('trigger', value) }
+
+  /**
+   * What `hover` and `scroll` follow: `self` (default), `document`, or a CSS selector
+   * such as `#hero`. `triggerHoverTarget` and `triggerScrollTarget` override it.
+   */
+  get triggerTarget(): ParallaxTriggerTarget | null { return parseTriggerTarget(this.getAttribute('trigger-target')) }
+  set triggerTarget(value: ParallaxTriggerTarget | null | undefined) { this.#setOptional('trigger-target', value) }
+
+  /** What `hover` follows, overriding `triggerTarget`: `self`, `document`, or a selector. */
+  get triggerHoverTarget(): ParallaxTriggerTarget | null { return parseTriggerTarget(this.getAttribute('trigger-hover-target')) }
+  set triggerHoverTarget(value: ParallaxTriggerTarget | null | undefined) { this.#setOptional('trigger-hover-target', value) }
+
+  /** What `scroll` follows, overriding `triggerTarget`: `self`, `document`, or a selector. */
+  get triggerScrollTarget(): ParallaxTriggerTarget | null { return parseTriggerTarget(this.getAttribute('trigger-scroll-target')) }
+  set triggerScrollTarget(value: ParallaxTriggerTarget | null | undefined) { this.#setOptional('trigger-scroll-target', value) }
+
+  #setOptional(name: string, value: string | null | undefined): void {
+    if (value)
+      this.setAttribute(name, value)
+    else
+      this.removeAttribute(name)
+  }
 
   /**
    * Scale the motion: a number for both axes, or `{ x, y }` plus overrides per input
@@ -533,13 +551,23 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
         break
       case 'invert':
         if (value !== null)
-          warnInvertDeprecated()
+          warnOnce('invert', '`invert` is deprecated: use `multiplier="-1"` (or `multiplier="-1 1"` to reverse one axis).')
         this.#applyInput()
         break
       case 'multiplier':
         this.#applyInput()
         break
       case 'trigger':
+        for (const token of triggerTokens(value)) {
+          if (token in DEPRECATED_TRIGGERS)
+            warnOnce(`trigger ${token}`, `\`trigger="${token}"\` is deprecated: use ${DEPRECATED_TRIGGERS[token]}.`)
+        }
+        this.#release()
+        this.#updateInputs()
+        break
+      case 'trigger-target':
+      case 'trigger-hover-target':
+      case 'trigger-scroll-target':
         this.#release()
         this.#updateInputs()
         break
@@ -604,26 +632,31 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       : option
   }
 
-  /** The input sources the trigger enables (`manual` alone enables none). */
-  get #inputs(): Set<ParallaxInput> {
-    const tokens = triggerTokens(this.getAttribute('trigger'))
-    const inputs = new Set<ParallaxInput>()
-    for (const token of tokens.length
-      ? tokens
-      : ['auto']) {
-      if (token === 'self-hover' || token === 'page-hover' || token === 'gyro' || token === 'scroll') {
-        inputs.add(token)
-      }
-      else if (token === 'both') {
-        inputs.add('self-hover').add('gyro')
-      }
-      else if (token === 'auto') {
-        inputs.add(prefersGyro()
-          ? 'gyro'
-          : 'self-hover')
-      }
+  /** The input sources the trigger enables (`manual` alone enables none), and their targets. */
+  get #trigger(): ResolvedTrigger {
+    return resolveTrigger(this.getAttribute('trigger'), {
+      target: this.getAttribute('trigger-target'),
+      hover: this.getAttribute('trigger-hover-target'),
+      scroll: this.getAttribute('trigger-scroll-target'),
+    }, prefersGyro())
+  }
+
+  /** The element a target names: this image for `self`, the matching element for a selector. */
+  #resolveTarget(target: ParallaxTriggerTarget): Element | null {
+    if (target === 'self')
+      return this
+    if (target === 'document')
+      return null
+    const root = this.getRootNode() as Document | ShadowRoot
+    try {
+      return root.querySelector(target) ?? (root === document
+        ? null
+        : document.querySelector(target))
     }
-    return inputs
+    catch {
+      warnOnce(`selector ${target}`, `\`${target}\` is not a valid trigger target: use \`self\`, \`document\` or a CSS selector.`)
+      return null
+    }
   }
 
   #setState(state: ParallaxState, error?: unknown): void {
@@ -1037,8 +1070,9 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       : Math.min(0.1, (now - this.#lastTick) / 1000)
     const ease = easeFactor(dt, this.smoothing)
     let moving = false
-    // With page-hover, focus only follows the pointer while it is over this image.
-    const pointerAway = this.#inputs.has('page-hover') && !this.#focusUv
+    // A pointer steering from outside the image (a `document` or selector hover target)
+    // does not pull focus: it only follows a pointer over this image.
+    const pointerAway = this.#input?.source === 'hover' && !this.#focusUv
     const steering = this.#engaged && !pointerAway
     const followGoal = steering || swaying
       ? 1
@@ -1125,6 +1159,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #release(): void {
     this.#engaged = false
     this.#focusUv = null
+    this.#hoverInside = false
     this.#input = undefined
     this.#target[0] = this.#target[1] = 0
     // With `scroll` too, a pointer that leaves hands back to the scroll position.
@@ -1140,7 +1175,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 
   /** Subscribe to the shared gyro / page-pointer / scroll sources the trigger needs. */
   #updateInputs(): void {
-    const inputs = this.#inputs
+    const { inputs, hoverTarget } = this.#trigger
     const wantGyro = this.isConnected && inputs.has('gyro') && gyroAvailable()
     if (wantGyro && !this.#unsubscribeGyro) {
       this.#unsubscribeGyro = subscribeGyro((x, y) => {
@@ -1153,7 +1188,8 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#unsubscribeGyro = undefined
     }
 
-    const wantPage = this.isConnected && inputs.has('page-hover')
+    // The image's own pointer events cover a `self` target; anything else watches the page.
+    const wantPage = this.isConnected && inputs.has('hover') && hoverTarget !== 'self'
     if (wantPage && !this.#unsubscribePage) {
       this.#unsubscribePage = subscribePagePointer(this.#onPagePointer)
     }
@@ -1173,12 +1209,23 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     }
   }
 
-  // Where the image sits in the viewport: -1..1 from just past one edge to just past the other.
+  // -1..1 from just past one edge of the viewport to just past the other, for this image
+  // or the target element; for `document`, how far the page has scrolled.
   #onScroll = (): void => {
     if (!this.#visible)
       return
-    const rect = this.getBoundingClientRect()
-    if (!rect.width || !rect.height)
+    const target = this.#trigger.scrollTarget
+    if (target === 'document') {
+      const page = document.scrollingElement ?? document.documentElement
+      this.#steer(
+        documentScrollProgress(page.scrollLeft, page.scrollWidth, page.clientWidth),
+        documentScrollProgress(page.scrollTop, page.scrollHeight, page.clientHeight),
+        'scroll',
+      )
+      return
+    }
+    const rect = this.#resolveTarget(target)?.getBoundingClientRect()
+    if (!rect?.width || !rect.height)
       return
     this.#steer(
       scrollProgress(rect.left, rect.width, innerWidth),
@@ -1187,8 +1234,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     )
   }
 
-  // Page-wide pointer, measured from this image's centre and scaled to the viewport,
-  // so every image on the page leans toward the cursor together.
+  // Page-wide pointer, for a `document` or selector hover target.
   #onPagePointer = (point: { x: number, y: number } | null): void => {
     if (!this.#visible)
       return
@@ -1199,21 +1245,50 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     const rect = this.getBoundingClientRect()
     if (!rect.width || !rect.height)
       return
+    const target = this.#trigger.hoverTarget
+    if (target === 'document') {
+      // Measured from this image's centre and scaled to the viewport,
+      // so every image on the page leans toward the cursor together.
+      this.#steer(
+        (point.x - (rect.left + rect.width / 2)) / Math.max(1, innerWidth / 2),
+        (point.y - (rect.top + rect.height / 2)) / Math.max(1, innerHeight / 2),
+        'hover',
+      )
+    }
+    else {
+      // The pointer over the target element, across its box.
+      const box = this.#resolveTarget(target)?.getBoundingClientRect()
+      const tu = box?.width
+        ? (point.x - box.left) / box.width
+        : -1
+      const tv = box?.height
+        ? (point.y - box.top) / box.height
+        : -1
+      if (tu < 0 || tu > 1 || tv < 0 || tv > 1) {
+        // Leaving hands back to the other inputs; staying outside changes nothing.
+        if (this.#hoverInside)
+          this.#release()
+        return
+      }
+      this.#hoverInside = true
+      this.#steer(tu * 2 - 1, tv * 2 - 1, 'hover')
+    }
     const u = (point.x - rect.left) / rect.width
     const v = (point.y - rect.top) / rect.height
-    this.#steer(
-      (point.x - (rect.left + rect.width / 2)) / Math.max(1, innerWidth / 2),
-      (point.y - (rect.top + rect.height / 2)) / Math.max(1, innerHeight / 2),
-      'hover',
-    )
     this.#focusUv = u >= 0 && u <= 1 && v >= 0 && v <= 1
       ? [u, v]
       : null
   }
 
+  /** Hover with a `self` target: this image's own pointer events. */
+  get #selfHover(): boolean {
+    const { inputs, hoverTarget } = this.#trigger
+    return inputs.has('hover') && hoverTarget === 'self'
+  }
+
   // The pointer only steers while it is over the image itself.
   #onPointerMove = (event: PointerEvent): void => {
-    if (!this.#inputs.has('self-hover'))
+    if (!this.#selfHover)
       return
     if (event.pointerType === 'touch' && this.#unsubscribeGyro)
       return
@@ -1227,7 +1302,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   }
 
   #onPointerLeave = (event: PointerEvent): void => {
-    if (!this.#inputs.has('self-hover'))
+    if (!this.#selfHover)
       return
     if (event.pointerType === 'touch' && this.#unsubscribeGyro)
       return
@@ -1314,17 +1389,11 @@ async function loadImage(url: string): Promise<HTMLImageElement> {
   return image
 }
 
-let warnedInvert = false
-function warnInvertDeprecated(): void {
-  if (warnedInvert)
+const warned = new Set<string>()
+/** Warn once per page about `key`. */
+function warnOnce(key: string, message: string): void {
+  if (warned.has(key))
     return
-  warnedInvert = true
-  console.warn('[img-auto-parallax] `invert` is deprecated: use `multiplier="-1"` (or `multiplier="-1 1"` to reverse one axis).')
-}
-
-const TRIGGER_TOKENS = new Set<string>(TRIGGERS)
-
-/** Known trigger words from the attribute, lowercased; unknown ones are dropped. */
-function triggerTokens(value: string | null): string[] {
-  return (value ?? '').trim().toLowerCase().split(/\s+/).filter(token => TRIGGER_TOKENS.has(token))
+  warned.add(key)
+  console.warn(`[img-auto-parallax] ${message}`)
 }

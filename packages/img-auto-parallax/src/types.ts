@@ -21,17 +21,28 @@ export type ParallaxState = 'static' | 'loading' | 'ready' | 'unsupported' | 'er
 
 /**
  * What drives the parallax:
- * - `self-hover`: the pointer over this image
- * - `page-hover`: the pointer anywhere on the page, relative to this image
+ * - `hover`: the pointer (over this image by default; see `triggerTarget`)
  * - `gyro`: device tilt
- * - `scroll`: where the image sits in the viewport, so scrolling steers it
- * - `both`: self-hover and gyro
+ * - `scroll`: scrolling (where this image sits in the viewport by default; see `triggerTarget`)
  * - `manual`: only `setPointer()`
- * - `auto` (default): gyro on touch devices, self-hover elsewhere
+ * - `auto` (default): gyro on touch devices, hover elsewhere
  *
- * Combine them with spaces, e.g. `trigger="page-hover gyro"` or `trigger="self-hover scroll"`.
+ * Combine them with spaces, e.g. `trigger="hover gyro scroll"`.
+ *
+ * Deprecated, still understood: `self-hover` (use `hover`), `page-hover`
+ * (`hover` with `trigger-hover-target="document"`) and `both` (`hover gyro`).
  */
-export type ParallaxTrigger = 'auto' | 'self-hover' | 'page-hover' | 'gyro' | 'scroll' | 'both' | 'manual' | (string & {})
+export type ParallaxTrigger = 'auto' | 'hover' | 'gyro' | 'scroll' | 'manual' | 'self-hover' | 'page-hover' | 'both' | (string & {})
+
+/**
+ * What `hover` and `scroll` follow:
+ * - `self` (default): this image. Hover: the pointer over it. Scroll: where it sits in the viewport.
+ * - `document`: the page. Hover: the pointer anywhere, relative to this image, so every
+ *   image leans toward it. Scroll: how far the page has scrolled, top to bottom.
+ * - a CSS selector, e.g. `#hero`: that element. Hover: the pointer over it. Scroll:
+ *   where it sits in the viewport (say, the section a sticky image is pinned in).
+ */
+export type ParallaxTriggerTarget = 'self' | 'document' | (string & {})
 
 /**
  * Where a movement comes from, for per-source `multiplier`s:
@@ -109,8 +120,14 @@ export interface ParallaxOptions {
   smoothing?: number
   /** Long side of the depth model input in px; higher is sharper and slower (default 518). */
   resolution?: number
-  /** What drives the effect (default `auto`). */
+  /** What drives the effect (default `auto`), e.g. `hover gyro scroll`. */
   trigger?: ParallaxTrigger
+  /** What `hover` and `scroll` follow: `self` (default), `document`, or a selector. */
+  triggerTarget?: ParallaxTriggerTarget | null
+  /** What `hover` follows, overriding `triggerTarget`. */
+  triggerHoverTarget?: ParallaxTriggerTarget | null
+  /** What `scroll` follows, overriding `triggerTarget`. */
+  triggerScrollTarget?: ParallaxTriggerTarget | null
   /**
    * Scale the motion per axis and per input source (default 1), e.g. `0.5`,
    * `{ x: 0 }` for vertical motion only, or `{ gyro: { x: -1 } }`.
