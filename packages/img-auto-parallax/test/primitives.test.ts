@@ -5,11 +5,14 @@ import { sourceSize } from '../src/preprocess'
 import { createParallaxRenderer } from '../src/renderer'
 
 const computeDispatches: { label: string, x: number, y?: number }[] = []
+const computeSets: { label: string, bindings: Record<string, unknown> }[] = []
 const createdTextures: { label?: string, usage: readonly string[], size: readonly number[], destroyed: boolean }[] = []
 
 vi.mock('vgpu', () => ({
   compute: (_gpu: unknown, _shader: unknown, opts?: { label?: string }) => ({
-    set: vi.fn(),
+    set: vi.fn((bindings: Record<string, unknown>) => {
+      computeSets.push({ label: opts?.label ?? '', bindings })
+    }),
     dispatch: vi.fn((x: number, y?: number) => {
       computeDispatches.push({ label: opts?.label ?? '', x, y })
     }),
@@ -169,6 +172,7 @@ describe('createDepthProcessor', () => {
 describe('createParallaxRenderer', () => {
   beforeEach(() => {
     computeDispatches.length = 0
+    computeSets.length = 0
     createdTextures.length = 0
   })
 
@@ -216,5 +220,53 @@ describe('createParallaxRenderer', () => {
     renderer.dispose()
     depth.dispose()
     expect(externalDestroy).not.toHaveBeenCalled()
+  })
+
+  it('snaps focus on the next blurred frame after blur is turned off', () => {
+    const { gpu } = createMockGpu()
+    const renderer = createParallaxRenderer(gpu, 'render')
+    const depth = createDepthProcessor(gpu, 'depth')
+    depth.fromNearness(new Float32Array(4), [2, 2], undefined, { refine: false })
+    const output = {
+      size: [100, 100],
+    } as unknown as Surface
+
+    const focusEases = (): number[] => computeSets
+      .filter(entry => entry.label === 'render-focus')
+      .map(entry => (entry.bindings.uniforms as { ease: number }).ease)
+
+    renderer.draw(output, depth, {
+      pointer: [0, 0],
+      strength: 0.03,
+      focus: 0.2,
+      blur: 0.8,
+    })
+    renderer.draw(output, depth, {
+      pointer: [0, 0],
+      strength: 0.03,
+      focus: 0.5,
+      blur: 0.8,
+    })
+    renderer.draw(output, depth, {
+      pointer: [0, 0],
+      strength: 0.03,
+      focus: 0.5,
+      blur: 0,
+    })
+    renderer.draw(output, depth, {
+      pointer: [0, 0],
+      strength: 0.03,
+      focus: 0.9,
+      blur: 0.8,
+    })
+
+    const eases = focusEases()
+    expect(eases).toHaveLength(3)
+    expect(eases[0]).toBe(1)
+    expect(eases[1]).toBeLessThan(1)
+    expect(eases[2]).toBe(1)
+
+    renderer.dispose()
+    depth.dispose()
   })
 })

@@ -291,6 +291,9 @@ export function createParallaxRenderer(gpu: Gpu, label = 'img-auto-parallax'): P
         focuser.dispatch(1)
         snapFocusNext = false
       }
+      else if (blur <= 0) {
+        snapFocusNext = true
+      }
       const nextFillKey = `${colourVersion}:${depth.version}:${cutoff}`
       if (depth.hasDepth && layer === 3 && filledKey !== nextFillKey)
         fill(depth, cutoff)
