@@ -129,6 +129,7 @@ const members = [
   ['setPointer(x, y)', 'Steer it yourself, x and y in −1…1. setPointer(null) releases control.'],
   ['refresh()', 'Re-run depth estimation for the current image, also bypassing (and replacing) a stored depth map. Otherwise depth is estimated once per image and shared by every element showing it.'],
   ['state', 'static · loading · ready · unsupported · error, reflected as data-state.'],
+  ['stats', 'A snapshot of live numbers: `depthSource` (`model`, `precompiled`, `stored` or `shared`), `depthTime` (ms to make the depth map, GPU work included) and `frames` (drawn so far; sample twice for a frame rate).'],
   ['parallax-ready', 'Event: depth is ready and the effect is live.'],
   ['parallax-error', 'Event: fell back to a static image; detail is { state, error }.'],
   ['load / error', 'Events re-dispatched from the inner <img>.'],

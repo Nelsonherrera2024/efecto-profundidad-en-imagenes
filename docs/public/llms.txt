@@ -139,6 +139,7 @@ In frameworks, whether an object reaches the property depends on how the framewo
 - `setPointer(x, y)`: steer it yourself, x and y in −1…1 (use with `trigger="manual"`). `setPointer(null)` releases control.
 - `refresh()`: re-run depth estimation for the current image, also bypassing (and replacing) a stored depth map. Depth is otherwise estimated once per image (and model and resolution) and shared by every element showing it.
 - `state`: `static` · `loading` · `ready` · `unsupported` · `error`, reflected as the `data-state` attribute.
+- `stats`: a snapshot of live numbers, for a debug overlay. `depthSource` is how the current depth map was made (`model`, `precompiled`, `stored` from `cache-depth-map`, or `shared` with another element or an earlier estimate); `depthTime` is the milliseconds it took, GPU work included but not the model download (null when `shared`); `frames` counts frames drawn, which only grows while the image moves: sample it twice for a frame rate.
 - `parallax-ready` event: depth is ready and the effect is live.
 - `parallax-error` event: fell back to a static image; `detail` is `{ state, error }`.
 - `load` / `error` events: re-dispatched from the inner `<img>`.

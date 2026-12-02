@@ -139,6 +139,28 @@ export interface ParallaxOptions {
   cacheDepthMap?: DepthMapCache | null
 }
 
+/**
+ * How the current depth map was made:
+ * - `model`: estimated in the browser
+ * - `precompiled`: read from `src-depth`
+ * - `stored`: read from `cache-depth-map`, saved on an earlier visit
+ * - `shared`: already made for another element (or earlier) showing the same image
+ */
+export type ParallaxDepthSource = 'model' | 'precompiled' | 'stored' | 'shared'
+
+/** Live numbers from `<img-auto-parallax>`, e.g. for a debug overlay. */
+export interface ParallaxStats {
+  /** How the current depth map was made; null until there is one. */
+  depthSource: ParallaxDepthSource | null
+  /**
+   * Milliseconds it took to make the current depth map, including the GPU work
+   * (not the model download or setup); null until there is one, or when `shared`.
+   */
+  depthTime: number | null
+  /** Frames drawn so far. It only grows while the image moves; sample it twice for a frame rate. */
+  frames: number
+}
+
 /** `detail` of the `parallax-error` event. */
 export interface ParallaxErrorDetail {
   /** The state the element fell back to. */

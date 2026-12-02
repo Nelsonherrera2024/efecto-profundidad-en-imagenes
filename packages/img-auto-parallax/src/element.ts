@@ -5,7 +5,7 @@ import type { DepthModelOption } from './models'
 import type { ParallaxPipeline } from './pipeline'
 import type { ModelSession } from './runtime'
 import type { DepthMapCache, ModelCache, StoredDepthMap } from './storage'
-import type { ImgAutoParallaxEventMap, ParallaxErrorDetail, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxSource, ParallaxState, ParallaxTrigger, ParallaxView } from './types'
+import type { ImgAutoParallaxEventMap, ParallaxDepthSource, ParallaxErrorDetail, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxSource, ParallaxState, ParallaxStats, ParallaxTrigger, ParallaxView } from './types'
 import { surface } from 'vgpu'
 import { estimateDepth, forgetDepth, getDepth, hasDepth, isDisposed, readModelDepth } from './depth-cache'
 import { CENTRED, fitTransform, parseObjectPosition } from './fit'
@@ -215,6 +215,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #blur = 1
   /** Keep drawing until this time so the GPU-side focus pull can settle. */
   #settleUntil = 0
+  readonly #stats: ParallaxStats = { depthSource: null, depthTime: null, frames: 0 }
 
   constructor() {
     super()
@@ -390,6 +391,14 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   /** Nearness threshold between `layer="foreground"` and `layer="background"` (0–1, default 0.6). */
   get cutoff(): number { return parseNumber(this.getAttribute('cutoff'), DEFAULTS.cutoff, 0, 1) }
   set cutoff(value: number) { this.setAttribute('cutoff', String(value)) }
+
+  /**
+   * How the current depth map was made and how long it took, and how many frames
+   * have been drawn. A snapshot: read it again for fresh numbers.
+   */
+  get stats(): ParallaxStats {
+    return { ...this.#stats }
+  }
 
   /** Current lifecycle state; also reflected as the `data-state` attribute. */
   get state(): ParallaxState {
@@ -806,10 +815,20 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#forceFresh = false
       forgetDepth(cacheKey)
     }
+    // Set when this element makes the depth map itself, rather than reusing one.
+    let made: { source: ParallaxDepthSource, time: number } | undefined
+    const timed = async (source: ParallaxDepthSource, work: () => Promise<CachedDepth>): Promise<CachedDepth> => {
+      const start = performance.now()
+      const result = await work()
+      // Include the GPU work, not just submitting it.
+      await view.gpu.device.gpu.queue.onSubmittedWorkDone().catch(() => {})
+      made = { source, time: performance.now() - start }
+      return result
+    }
     try {
       const result = await getDepth(cacheKey, () => {
         if (session) {
-          return this.#withSource(url, async (source) => {
+          return this.#withSource(url, source => timed('model', async () => {
             const result = await estimateDepth(session, source, resolution)
             if (depthMapCache !== 'none') {
               readModelDepth(result)
@@ -817,10 +836,10 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
                 .catch(() => {})
             }
             return result
-          })
+          }))
         }
         if (useStored) {
-          return this.#withSource(url, async (source) => {
+          return this.#withSource(url, source => timed('stored', async () => {
             const map = stored ?? await readDepthMap(depthMapCache, key)
             if (!map)
               throw new Error('[img-auto-parallax] the stored depth map is gone.')
@@ -828,15 +847,15 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
               kind: 'precompiled',
               frame: readStored(source, map),
             }
-          })
+          }))
         }
         // Fetch the map alongside the image.
         const depthMap = loadImage(depthUrl!)
         depthMap.catch(() => {})
-        return this.#withSource(url, async source => ({
+        return this.#withSource(url, source => timed('precompiled', async () => ({
           kind: 'precompiled',
           frame: readPrecompiled(source, await depthMap),
-        }))
+        })))
       })
       if (stale())
         return
@@ -847,6 +866,8 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       }
       applyDepth(view, result)
       this.#hasDepth = true
+      this.#stats.depthSource = made?.source ?? 'shared'
+      this.#stats.depthTime = made?.time ?? null
       this.#draw(view)
     }
     catch (error) {
@@ -959,6 +980,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   }
 
   #draw(view: GpuView, dt = 1 / 60): void {
+    this.#stats.frames += 1
     view.pipeline.draw(view.gpu, view.output, {
       pointer: this.#pointer,
       strength: this.strength,
