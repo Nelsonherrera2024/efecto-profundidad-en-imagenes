@@ -1,33 +1,33 @@
 # img-auto-parallax
 
-> An `<img>` drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device. It estimates depth on the GPU (WebGPU) and moves the photo as you hover or tilt your phone. The depth models (Depth Anything V2, FastDepth) ship inside the package and run in the browser; or precompile depth maps at build time and load no model at all. Without WebGPU it is simply the image.
+> An `<img>` drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device. It estimates depth on the GPU with WebGPU and shifts the image as you move the pointer, scroll, or tilt your phone. Depth Anything V2 and FastDepth ship inside the package and run locally in the browser, or you can precompile depth maps at build time and skip loading a model. Without WebGPU, it renders as a normal `<img>`.
 
 - Docs and playground: https://img-auto-parallax.vercel.app
 - Source: https://github.com/antfu/img-auto-parallax
-- Package: `img-auto-parallax` on npm (MIT; the bundled model is Apache-2.0)
+- Package: `img-auto-parallax` on npm (MIT license; the bundled model is Apache-2.0)
 
 ## Quick start
 
-1. Install:
+1. Install the package:
 
 ```sh
 pnpm add img-auto-parallax
 ```
 
-2. Register the element once, in your entry file:
+2. Register the custom element once in your entry file:
 
 ```ts
-// registers <img-auto-parallax>
+// register <img-auto-parallax>
 import 'img-auto-parallax/define'
 
-// or configure first, under any tag name
+// or configure first and choose a custom tag name
 import { configure, defineImgAutoParallax } from 'img-auto-parallax'
 
 configure({ model: 'fastdepth' })
 defineImgAutoParallax('depth-img')
 ```
 
-3. Swap `<img>` for `<img-auto-parallax>`. It sizes like an image, and your CSS wins:
+3. Replace `<img>` with `<img-auto-parallax>`. It sizes like a normal image and respects your CSS:
 
 ```html
 <img-auto-parallax
@@ -38,7 +38,7 @@ defineImgAutoParallax('depth-img')
 ></img-auto-parallax>
 ```
 
-4. With Vite, keep the models and wasm resolvable:
+4. In Vite, exclude the package and ONNX Runtime from dependency pre-bundling so the models and WebAssembly files remain resolvable:
 
 ```ts
 export default defineConfig({
@@ -48,18 +48,18 @@ export default defineConfig({
 })
 ```
 
-In Vue, mark the tag as a custom element (`compilerOptions.isCustomElement: tag => tag === 'img-auto-parallax'`).
+In Vue, configure `compilerOptions.isCustomElement` so `<img-auto-parallax>` is treated as a custom element (`tag => tag === 'img-auto-parallax'`).
 
 ### From a CDN (no bundler)
 
-`img-auto-parallax-cdn` is the same library prebundled with its dependencies (vgpu, ONNX Runtime), with the models and wasm alongside. Load it with one module script; use the full `dist/` path (the files load their chunks, models and wasm relative to themselves):
+`img-auto-parallax-cdn` is a prebundled build that includes vgpu and ONNX Runtime, with the model weights and WebAssembly files shipped alongside it. Load it with a single module script and keep the full `dist/` path so the scripts resolve relative assets properly:
 
 ```html
 <script type="module" src="https://cdn.jsdelivr.net/npm/img-auto-parallax-cdn@0.1/dist/define.mjs"></script>
 
 <img-auto-parallax src="/photo.jpg" alt="A mountain lake"></img-auto-parallax>
 
-<!-- or configure first: the same API, from dist/index.mjs -->
+<!-- or configure options first using dist/index.mjs -->
 <script type="module">
   import { configure, defineImgAutoParallax } from 'https://cdn.jsdelivr.net/npm/img-auto-parallax-cdn@0.1/dist/index.mjs'
 
@@ -70,18 +70,18 @@ In Vue, mark the tag as a custom element (`compilerOptions.isCustomElement: tag 
 
 ## Requirements
 
-- HTTPS: WebGPU and motion events only exist in secure contexts. Serve over `https://` (or `localhost` in development). On plain `http://`, or without WebGPU, every image stays a plain `<img>`.
-- Gyro permission: iOS Safari asks before sharing device motion, and only from a user gesture. A tap on an image asks automatically. To ask yourself, call `requestGyroPermission()` from a click handler:
+- HTTPS. WebGPU and device motion events require a secure context. Serve the page over `https://`, or use `localhost` during development. Over plain `http://`, or in browsers without WebGPU, every element renders as a plain `<img>`.
+- Gyro permission. iOS Safari requires a user gesture before sharing device motion. Tapping an image prompts automatically. To prompt from your own UI, call `requestGyroPermission()` inside a click handler:
 
 ```ts
 import { getGyroPermission, requestGyroPermission } from 'img-auto-parallax'
 
-// 'prompt' on iOS Safari: ask from a tap, or iOS refuses
+// iOS Safari returns 'prompt' and requires calling this from a user gesture
 if (getGyroPermission() === 'prompt') {
   button.onclick = async () => {
     const result = await requestGyroPermission() // 'granted' | 'denied'
     if (result === 'granted')
-      button.remove() // images follow the tilt from now on
+      button.remove() // images now respond to device tilt
   }
 }
 ```
@@ -90,64 +90,64 @@ if (getGyroPermission() === 'prompt') {
 
 ## Attributes
 
-Every `<img>` attribute is forwarded to the inner image (`src`, `srcset`, `sizes`, `alt`, `width`, `height`, `loading`, `decoding`, `crossorigin`, `referrerpolicy`, `fetchpriority`), and `object-fit` / `object-position` work too, following any change to them. With `loading="lazy"`, depth is estimated once the browser loads the image. A same-origin image, or one with `crossorigin` the server allows, is read straight from the page; other images are fetched once more with CORS to read their pixels. Each attribute below is also a camelCase property (`focus-depth` → `focusDepth`).
+Standard `<img>` attributes are forwarded to the inner image, including `src`, `srcset`, `sizes`, `alt`, `width`, `height`, `loading`, `decoding`, `crossorigin`, `referrerpolicy`, and `fetchpriority`. CSS `object-fit` and `object-position` are supported and react to changes. With `loading="lazy"`, depth estimation waits until the browser loads the image. Same-origin images and CORS-enabled images with `crossorigin` are read directly from the page; other cross-origin images are fetched again with CORS to read their pixels. Every attribute below is also exposed as a camelCase JS property, such as `focus-depth` as `focusDepth`.
 
 | attribute | default | description |
 | --- | --- | --- |
-| `disabled` | `false` | Behave exactly like a plain `<img>`: no model, no GPU work. |
-| `src-depth` | — | A precompiled depth map (grayscale, near is bright), e.g. from `img-auto-parallax-build precompute`. When set, no model or ONNX Runtime is loaded at all. |
-| `model` | `depth-anything` | `depth-anything` (bundled), `midas` (64 MB, on demand), `fastdepth` (5 MB, bundled), or a `registerModel()` name. |
-| `strength` | `0.03` | Maximum displacement, as a fraction of the image height (0–0.3). |
-| `focus-depth` | `0.5` | Which depth stays still: 0 = background, 1 = foreground. |
-| `focus-blur` | `0` | Depth of field (0–1): how strongly depths away from the focus blur. Focus pulls to whatever is under the pointer (or tilt, or sway), and falls back to `focus-depth` at rest. |
-| `focus-blur-on` | `always` | When the blur shows: `always`, or `hover`: only while a pointer is over the image, sharp otherwise (gyro, sway and `setPointer()` keep it sharp). |
-| `defocus`, `refocus` | — | Deprecated, still understood with a console warning: `defocus` is `focus-blur`, `refocus` is `focus-blur-on="hover"`. |
-| `trigger` | `auto` | `hover` (the pointer), `gyro` (device tilt), `scroll` (scrolling), `manual` (only `setPointer()`), or `auto`: gyro on touch, hover elsewhere. Combine with spaces, e.g. `hover gyro scroll`. Deprecated but still understood, with a console warning: `self-hover` (now `hover`), `page-hover` (`hover` with `trigger-hover-target="document"`) and `both` (`hover gyro`). |
-| `trigger-target` | `self` | What `hover` and `scroll` follow. `self`: the pointer over this image, and where it sits in the viewport. `document`: the pointer anywhere on the page, measured from this image so every image leans toward it, and how far the page has scrolled (top to bottom). A CSS selector such as `#hero`: the pointer over that element, across its box, and where that element sits in the viewport (say, the section a sticky image is pinned in). A selector is looked up in the element's own root (document or shadow root) first. |
-| `trigger-hover-target` | — | What `hover` follows, overriding `trigger-target`. |
-| `trigger-scroll-target` | — | What `scroll` follows, overriding `trigger-target`. |
-| `idle` | `none` | `sway` drifts gently while nobody interacts. |
-| `smoothing` | `150` | Easing time constant in ms. 0 follows the input immediately. |
-| `multiplier` | `1` | Scale the motion: a number (`-1` reverses it, `0` stops it), `x y` per axis (`0 1` keeps it vertical), or JSON with overrides per input source (`hover`, `gyro`, `scroll`, `sway`, `manual`), e.g. `{"x": -1, "gyro": {"y": 2}}`. A source's axes override the base `x` / `y`, which default to 1. As a property it also takes the object itself: `el.multiplier = { x: 0 }`. See [Passing `multiplier`](#passing-multiplier). |
-| `invert` | `false` | Deprecated: use `multiplier="-1"`, or `multiplier="-1 1"` for one axis. |
-| `resolution` | `518` | Long side of the model input in px. Higher is sharper and slower. |
-| `cache-model` | `configure()` | Where the model this element downloads is kept across visits: `cache-api` (Cache API), `indexeddb`, or `none` (only the HTTP cache). Overrides `configure({ cacheModel })`. |
-| `cache-depth-map` | `configure()` | Where this element's estimated depth map is kept across visits: `session` (sessionStorage), `indexeddb`, or `none`. A stored map needs no model at all. Overrides `configure({ cacheDepthMap })`; ignored with `src-depth`. |
-| `view` | `image` | `depth` shows the depth map (near is bright), still with parallax. |
-| `layer` | `image` | `foreground` draws only what is nearer than `cutoff`, transparent elsewhere. `background` draws the rest, with the foreground filled in. `flat` draws the whole photo moving rigidly with a `foreground` copy. |
-| `cutoff` | `0.6` | Nearness threshold (0–1) between `layer="foreground"` and `layer="background"`. |
+| `disabled` | `false` | Renders as a plain `<img>` with no model download and no GPU work. |
+| `src-depth` | none | URL of a precompiled grayscale depth map where brighter pixels are closer, such as one generated by `img-auto-parallax-build precompute`. Skips loading the model and ONNX Runtime. |
+| `model` | `depth-anything` | Depth model to run: `depth-anything`, `fastdepth`, `midas`, or a name registered with `registerModel()`. `depth-anything` and `fastdepth` are bundled; `midas` is 64 MB and downloads on demand. |
+| `strength` | `0.03` | Maximum parallax shift as a fraction of the image height, from 0 to 0.3. |
+| `focus-depth` | `0.5` | Depth plane that stays stationary, from 0 for the background to 1 for the foreground. |
+| `focus-blur` | `0` | Depth-of-field blur amount from 0 to 1. Focus tracks the depth under the pointer, tilt, or sway and returns to `focus-depth` at rest. |
+| `focus-blur-on` | `always` | Sets when blur is active. Use `always` to keep blur on continuously, or `hover` to apply it only while a pointer is over the image and keep gyro, sway, and `setPointer()` sharp. |
+| `defocus`, `refocus` | none | Deprecated aliases that log a console warning. `defocus` maps to `focus-blur`, and `refocus` maps to `focus-blur-on="hover"`. |
+| `trigger` | `auto` | Input sources that drive motion: `hover` for pointer movement, `gyro` for device tilt, `scroll` for scrolling, `manual` for `setPointer()` only, or `auto` for gyro on touch devices and hover elsewhere. Combine multiple values with spaces, such as `hover gyro scroll`. The deprecated values `self-hover` (`hover`), `page-hover` (`hover` with `trigger-hover-target="document"`), and `both` (`hover gyro`) still work with a console warning. |
+| `trigger-target` | `self` | Element tracked by `hover` and `scroll`. `self` tracks the pointer over this image and its position in the viewport. `document` tracks the pointer anywhere on the page, measured relative to each image, and overall page scroll from top to bottom. A CSS selector such as `#hero` tracks pointer movement across that element and its viewport position, such as a section holding a sticky image. Selectors resolve in the element's own root (document or shadow root) first. |
+| `trigger-hover-target` | none | Overrides `trigger-target` for `hover` input. |
+| `trigger-scroll-target` | none | Overrides `trigger-target` for `scroll` input. |
+| `idle` | `none` | Set to `sway` to drift gently while there is no user input. |
+| `smoothing` | `150` | Easing time constant in milliseconds. Set to 0 to follow input immediately. |
+| `multiplier` | `1` | Scales motion globally, per axis, or per input source. Pass a number such as `-1` to reverse or `0` to stop, an `x y` pair such as `0 1` for per-axis scaling, or a JSON object such as `{"x": -1, "gyro": {"y": 2}}` with overrides for `hover`, `gyro`, `scroll`, `sway`, and `manual`. Source overrides replace the base `x` and `y` values, which default to 1. As a JS property it also accepts an object directly (`el.multiplier = { x: 0 }`). See [Passing `multiplier`](#passing-multiplier). |
+| `invert` | `false` | Deprecated. Use `multiplier="-1"`, or `multiplier="-1 1"` to flip a single axis. |
+| `resolution` | `518` | Long side of the model input in pixels. Higher values produce sharper depth edges but run slower. |
+| `cache-model` | `configure()` | Storage for the downloaded model across visits: `cache-api`, `indexeddb`, or `none` to rely only on the HTTP cache. Overrides `configure({ cacheModel })`. |
+| `cache-depth-map` | `configure()` | Storage for the estimated depth map across visits: `session` for sessionStorage, `indexeddb`, or `none`. A cached map skips loading the model on later visits. Overrides `configure({ cacheDepthMap })` and is ignored when `src-depth` is set. |
+| `view` | `image` | Set to `depth` to display the grayscale depth map (brighter is closer) with parallax instead of the photo. |
+| `layer` | `image` | `foreground` draws only pixels closer than `cutoff` with transparency elsewhere. `background` draws the rest with the foreground area filled in. `flat` draws the whole photo moving rigidly alongside a `foreground` copy. |
+| `cutoff` | `0.6` | Depth threshold from 0 to 1 separating `layer="foreground"` and `layer="background"`. |
 
 ### Passing `multiplier`
 
-HTML attributes are strings, so the attribute takes a number (`multiplier="0.5"`), an `x y` pair (`multiplier="0 1"`), or JSON. Single-quote the attribute so the JSON's double quotes need no escaping, and keep it strict JSON (quoted keys, no trailing commas); invalid input means `1`.
+Because HTML attributes are strings, pass a single number such as `multiplier="0.5"`, an `x y` pair such as `multiplier="0 1"`, or strict JSON. Wrap JSON values in single quotes so the inner double quotes do not need escaping, and use quoted keys with no trailing commas. Invalid values fall back to `1`.
 
 ```html
 <img-auto-parallax src="/photo.jpg" multiplier='{"x": -1, "gyro": {"y": 2}}'></img-auto-parallax>
 ```
 
-Or set the property to an object, no JSON involved. The element writes it back to the attribute, so both stay in sync:
+You can also assign a plain object directly to the JS property. The element reflects the value back to the attribute so both stay in sync:
 
 ```js
 image.multiplier = { x: -1, gyro: { y: 2 } }
 ```
 
-In frameworks, whether an object reaches the property depends on how the framework treats custom elements:
+Framework behavior for object bindings on custom elements:
 
-- Vue: `:multiplier="{ x: 0 }"` sets the property. During SSR or prerendering it becomes an attribute (`[object Object]`), so pass a string there, e.g. `multiplier="0 1"`.
-- React 19: `multiplier={{ x: 0 }}` sets the property. React 18 stringifies it into the attribute: pass `JSON.stringify(...)` or set it through a ref.
+- Vue: `:multiplier="{ x: 0 }"` sets the property in the browser. During SSR or prerendering it serializes as an attribute (`[object Object]`), so pass a string such as `multiplier="0 1"` when rendering on the server.
+- React 19: `multiplier={{ x: 0 }}` sets the property. React 18 stringifies objects into attributes, so pass `JSON.stringify(...)` or assign the property through a ref.
 - Svelte 5: `multiplier={obj}` sets the property.
-- Lit: `.multiplier=${obj}` (the `.` prefix binds the property).
+- Lit: `.multiplier=${obj}` binds directly to the property.
 
-## Methods, properties and events
+## Methods, properties, and events
 
-- `setPointer(x, y)`: steer it yourself, x and y in −1…1 (use with `trigger="manual"`). `setPointer(null)` releases control.
-- `refresh()`: re-run depth estimation for the current image, also bypassing (and replacing) a stored depth map. Depth is otherwise estimated once per image (and model and resolution) and shared by every element showing it.
-- `state`: `static` · `loading` · `ready` · `unsupported` · `error`, reflected as the `data-state` attribute.
-- `stats`: a snapshot of live numbers, for a debug overlay. `depthSource` is how the current depth map was made (`model`, `precompiled`, `stored` from `cache-depth-map`, or `shared` with another element or an earlier estimate); `depthTime` is the milliseconds it took, GPU work included but not the model download (null when `shared`); `frames` counts frames drawn, which only grows while the image moves: sample it twice for a frame rate.
-- `parallax-ready` event: depth is ready and the effect is live.
-- `parallax-error` event: fell back to a static image; `detail` is `{ state, error }`.
-- `load` / `error` events: re-dispatched from the inner `<img>`.
-- `complete`, `currentSrc`, `naturalWidth`, `naturalHeight`: as on `<img>`.
+- `setPointer(x, y)`: Steers the effect manually with `x` and `y` from -1 to 1, typically with `trigger="manual"`. Call `setPointer(null)` to release manual control.
+- `refresh()`: Re-runs depth estimation for the current image and replaces any cached depth map. Otherwise depth is computed once per image, model, and resolution, then shared across every element using it.
+- `state`: Current lifecycle state (`static`, `loading`, `ready`, `unsupported`, or `error`), reflected on the `data-state` attribute.
+- `stats`: Live metrics snapshot for debug overlays. `depthSource` reports how the depth map was obtained (`model`, `precompiled`, `stored` from `cache-depth-map`, or `shared` from another element or earlier estimate). `depthTime` is the duration in milliseconds including GPU work, excluding model download, or `null` when `shared`. `frames` counts rendered frames and increments only while the image moves, so sampling it twice gives the frame rate.
+- `parallax-ready` event: Dispatched when depth is ready and the parallax effect starts.
+- `parallax-error` event: Dispatched when the element falls back to a static image. `event.detail` contains `{ state, error }`.
+- `load` and `error` events: Re-dispatched from the inner `<img>`.
+- `complete`, `currentSrc`, `naturalWidth`, and `naturalHeight`: Same behavior as on `<img>`.
 
 ## Module exports
 
@@ -167,23 +167,23 @@ configure({
 
 // start loading before any image is visible
 preload()
-// true once depth works on this device
+// resolves to true when WebGPU depth works on this device
 await isSupported()
 ```
 
-Also exported: `clearCache()` (removes every stored model and depth map), `defineImgAutoParallax(tag?)`, `ImgAutoParallaxElement`, `DEFAULTS`, `hasWebGpu()`, `registerModel()`, `listModels()`, `MODEL_PRESETS`, `DEFAULT_MODEL`, `getGyroPermission()`, `requestGyroPermission()`, `onGyroPermissionChange()`, `prefersGyro()`.
+Additional exports: `clearCache()` (deletes all stored models and depth maps), `defineImgAutoParallax(tag?)`, `ImgAutoParallaxElement`, `DEFAULTS`, `hasWebGpu()`, `registerModel()`, `listModels()`, `MODEL_PRESETS`, `DEFAULT_MODEL`, `getGyroPermission()`, `requestGyroPermission()`, `onGyroPermissionChange()`, and `prefersGyro()`.
 
-Types live in `img-auto-parallax/types`, which has no runtime code, so it is safe to import anywhere (SSR, framework wrappers):
+Type-only exports live in `img-auto-parallax/types`, which contains no runtime code and is safe to import in SSR or framework wrappers:
 
 ```ts
 import type { ParallaxOptions } from 'img-auto-parallax/types'
 
-// every option as a camelCase property, all optional
+// every option as an optional camelCase property
 const options: ParallaxOptions = { strength: 0.05, trigger: 'hover gyro', triggerHoverTarget: 'document', layer: 'foreground' }
 Object.assign(document.querySelector('img-auto-parallax')!, options)
 ```
 
-It also exports `ParallaxState`, `ParallaxTrigger`, `ParallaxIdle`, `ParallaxView`, `ParallaxLayer`, `ParallaxErrorDetail` (the `parallax-error` event's `detail`), `ImgAutoParallaxEventMap`, `ImgAutoParallaxElement`, `ImgAutoParallaxConfig`, `ModelProgress`, `ModelCache`, `DepthMapCache`, `GyroPermission` and the model types. The main entry re-exports them too.
+`img-auto-parallax/types` also exports `ParallaxState`, `ParallaxTrigger`, `ParallaxIdle`, `ParallaxView`, `ParallaxLayer`, `ParallaxErrorDetail`, `ImgAutoParallaxEventMap`, `ImgAutoParallaxElement`, `ImgAutoParallaxConfig`, `ModelProgress`, `ModelCache`, `DepthMapCache`, `GyroPermission`, and the model types. All of them are re-exported from the main entry point as well.
 
 ## Styling
 
@@ -191,16 +191,16 @@ It also exports `ParallaxState`, `ParallaxTrigger`, `ParallaxIdle`, `ParallaxVie
 img-auto-parallax {
   width: 100%;
   aspect-ratio: 4 / 3;
-  /* fill · contain · cover, like <img> */
+  /* fill, contain, or cover, like <img> */
   object-fit: cover;
   border-radius: 12px;
 }
 
-/* the fallback <img>, and the parallax layer */
+/* fallback <img> and parallax canvas */
 img-auto-parallax::part(img) {}
 img-auto-parallax::part(canvas) {}
 
-/* the smoothed pointer, −1…1, for your own effects */
+/* smoothed pointer values from -1 to 1 */
 img-auto-parallax[data-active] {
   rotate: y calc(var(--img-auto-parallax-x) * 4deg);
 }
@@ -208,7 +208,7 @@ img-auto-parallax[data-active] {
 
 ## Precompiled depth maps
 
-Run the model once at build time instead of in every visitor's browser. Pages then load only the photo and a small grayscale PNG (near is bright, at the model's resolution), with no model, ONNX Runtime or wasm. With `src-depth` set, everything else (parallax, `focus-blur`, `view="depth"`, `layer`) works the same; `model` and `resolution` no longer apply.
+Run the depth model once during your build instead of in every visitor's browser. Pages then load the photo and a small grayscale PNG (brighter pixels are closer, at the model's resolution) without downloading the model, ONNX Runtime, or WebAssembly. When `src-depth` is set, parallax, `focus-blur`, `view="depth"`, and `layer` work the same way, while `model` and `resolution` are ignored.
 
 ```html
 <img-auto-parallax
@@ -218,13 +218,13 @@ Run the model once at build time instead of in every visitor's browser. Pages th
 ></img-auto-parallax>
 ```
 
-The build tools are a separate package, so the browser library carries no Node dependencies:
+The build tools ship in a separate package so the browser library has no Node dependencies:
 
 ```sh
 pnpm add -D img-auto-parallax-build
 ```
 
-Vite plugin (runs at dev and build start, before `public/` is copied; unchanged images are skipped):
+Vite plugin (runs at dev and build start before `public/` is copied, skipping unchanged images):
 
 ```ts
 import { depthMaps } from 'img-auto-parallax-build/vite'
@@ -244,59 +244,59 @@ export default defineConfig({
 CLI:
 
 ```sh
-# photo.jpg -> photo.depth.png, skipping images that have not changed
+# generate photo.depth.png next to photo.jpg, skipping unchanged files
 npx img-auto-parallax-build precompute "public/images/*.jpg"
 
-# options
+# with options
 npx img-auto-parallax-build precompute "src/**/*.png" \
   --model fastdepth --resolution 392 --suffix .depth.png --force
 ```
 
-Node (22+):
+Node 22+:
 
 ```ts
 import { readFile, writeFile } from 'node:fs/promises'
 import { generateDepthMap, precompute } from 'img-auto-parallax-build'
 
-// one image: JPEG or PNG bytes in, a grayscale PNG out
+// single image: convert JPEG or PNG bytes to a grayscale PNG
 const map = await generateDepthMap(await readFile('photo.jpg'), { resolution: 518 })
-await writeFile('photo.depth.png', map.png) // map.width × map.height
+await writeFile('photo.depth.png', map.png) // map.width x map.height
 
-// many images, cached by content, model and resolution
+// batch process images, cached by content, model, and resolution
 const { generated, cached } = await precompute('public/images/*.jpg', {
   onProgress: ({ output, status }) => console.log(status, output),
 })
 ```
 
-Options (plugin, CLI flags and Node):
+Options for the Vite plugin, CLI flags, and Node API:
 
 | option | default | description |
 | --- | --- | --- |
-| `include` | — | Glob(s) relative to the Vite root (plugin) or `cwd` (Node); positional arguments on the CLI. JPEG and PNG. |
-| `model` | `depth-anything` | `depth-anything`, `midas`, `fastdepth`, a registered name or a spec. Inference runs on the CPU. |
-| `resolution` | `518` | Long side of the model input in px, or `full` for the image size (about 60× slower and usually softer). |
-| `mapSize` | `model` | `model` writes the model's own output (~518 px, a few dozen KB); the browser upsamples it along the photo's edges just as it does live, so it looks the same. `full` writes it already upsampled, 1:1 with the photo (several times larger), to inspect or retouch. `--map-size` on the CLI. |
-| `levels` | `128` | Gray levels in the map (2–256). Fewer compress better; the upsampling smooths the steps, and 128 stays within 2/255 of full precision. `256` keeps it. |
-| `suffix` | `.depth.png` | Replaces the image extension: `sheep.jpg` → `sheep.depth.png`, written next to it. |
-| `force` | `false` | Regenerate even when an image is unchanged. |
-| `cacheFile` | `node_modules/.cache/…` | Where the manifest of content hashes, model and resolution lives (plugin and Node only). |
+| `include` | none | One or more globs for JPEG and PNG files, relative to the Vite root in the plugin or `cwd` in Node. Passed as positional arguments in the CLI. |
+| `model` | `depth-anything` | `depth-anything`, `midas`, `fastdepth`, a registered model name, or a model spec. Build-time inference runs on the CPU. |
+| `resolution` | `518` | Long side of the model input in pixels, or `full` for the original image size. Using `full` is about 60x slower and usually produces softer depth edges. |
+| `mapSize` | `model` | `model` writes the raw model output at around 518 px, keeping files to a few dozen KB while the browser upsamples them along the photo's edges. `full` writes a 1:1 image for inspection or manual editing, at several times the file size. Use `--map-size` in the CLI. |
+| `levels` | `128` | Number of gray levels in the output PNG, from 2 to 256. Fewer levels compress smaller, and upsampling smooths the steps. The default of 128 stays within 2/255 of full precision; use `256` to keep all levels. |
+| `suffix` | `.depth.png` | Output filename suffix that replaces the image extension, writing `sheep.depth.png` next to `sheep.jpg`. |
+| `force` | `false` | Regenerate depth maps even when the source image has not changed. |
+| `cacheFile` | `node_modules/.cache/...` | Path to the cache manifest that tracks content hashes, model, and resolution. Applies to the Vite plugin and Node API. |
 
 ## Performance best practices
 
-A model is tens of MB and a live estimate takes a moment. In order of impact:
+Depth models are tens of megabytes, and running inference in the browser adds startup work. Ordered by impact:
 
-1. Precompile depth maps for static images. Photos shipped with the site (`public/`, a CMS export, a static build) are the same for every visitor: generate their maps at build time (see "Precompiled depth maps") and set `src-depth`. The page then loads a few dozen KB per photo and no model, ONNX Runtime or wasm. Keep the live model for images only known at runtime, such as uploads.
-2. Serve the models with long cache headers. They are plain files fetched from your server, so the browser's HTTP cache keeps them when the response allows it. Bundlers (Vite) emit them under content-hashed names, so `immutable` is safe; give un-hashed copies a shorter `max-age`. The CDN build gets long-lived caching when you pin an exact version.
+1. Precompile depth maps for static images. Photos shipped with your site, such as assets in `public/` or a CMS export, are the same for every visitor. Generate their maps at build time (see "Precompiled depth maps") and set `src-depth`. Visitors then download a few dozen KB per photo instead of the model, ONNX Runtime, and WebAssembly. Save the live model for runtime images such as user uploads.
+2. Serve models with long cache headers. Models are static files fetched from your server, so a long `Cache-Control` header lets the browser reuse them across visits. Bundlers like Vite emit content-hashed filenames, where `immutable` is safe. For unhashed URLs, use a shorter `max-age`. The CDN build also benefits from long caching when you pin an exact version.
 
 ```ini
-# _headers (Netlify, Cloudflare Pages); the same header works anywhere
+# _headers for Netlify or Cloudflare Pages (the same header works on any host)
 /assets/*.onnx
   Cache-Control: public, max-age=31536000, immutable
 /assets/*.wasm
   Cache-Control: public, max-age=31536000, immutable
 ```
 
-3. Cache models and depth maps in browser storage (off by default). `cacheModel` keeps the downloaded model in the Cache API or IndexedDB, which survives the HTTP cache evicting large files. Neither expires on its own (only `clearCache()`, the user clearing site data, or the browser evicting the origin under storage pressure removes it); each model keeps one copy, and a new version (a new URL) replaces the old one. `cacheDepthMap` keeps each estimated depth map, so on the next visit the image renders like a precompiled one and the model is not loaded at all. `session` lasts until the tab closes and fits about a dozen maps (sessionStorage holds ~5 MB); `indexeddb` lasts until cleared. Maps are keyed by model, resolution and image URL: give a changed image a new URL, or call `refresh()`. Storage failures (quota, private browsing) fall back to computing again.
+3. Cache models and depth maps in browser storage (off by default). `cacheModel` stores the downloaded model in the Cache API or IndexedDB, which survives HTTP cache eviction of large files. Entries stay until removed by `clearCache()`, the user clearing site data, or browser storage pressure. Each model keeps a single copy that updates whenever its URL changes. `cacheDepthMap` stores each estimated depth map so repeat visits render like a precompiled image without loading the model. Use `session` to keep roughly a dozen maps in sessionStorage (~5 MB limit) until the tab closes, or `indexeddb` to persist them until cleared. Maps are keyed by model, resolution, and image URL, so update the URL or call `refresh()` when an image changes. If storage is full or unavailable, the element falls back to running the model again.
 
 ```ts
 import { clearCache, configure } from 'img-auto-parallax'
@@ -306,11 +306,11 @@ configure({
   cacheDepthMap: 'indexeddb', // 'session' | 'indexeddb' | 'none'
 })
 
-// wipe everything stored, e.g. from a settings page
+// clear all cached models and depth maps
 await clearCache()
 ```
 
-4. Override per image with attributes; they win over `configure()`, and `none` opts an image out. Models are shared by every element, so `cache-model` applies when that element is the one that downloads the model.
+4. Override caching per image with attributes. Attributes take precedence over `configure()`, and `none` disables caching for that image. Because all elements share one model instance, `cache-model` applies on the element that triggers the download.
 
 ```html
 <img-auto-parallax src="/uploads/avatar.jpg" cache-model="indexeddb" cache-depth-map="session"></img-auto-parallax>
@@ -319,7 +319,7 @@ await clearCache()
 
 ## Depth effect (lock-screen style)
 
-Put content between a photo and its own foreground: two copies of one image with the same box and trigger, so both follow the pointer or tilt, each at its own depth.
+Place any HTML between a photo and its foreground by stacking two copies of the same image with matching dimensions and triggers. Both layers follow pointer movement or device tilt together, each at its own depth.
 
 ```html
 <div class="lock-screen">

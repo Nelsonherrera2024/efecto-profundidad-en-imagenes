@@ -189,7 +189,7 @@ function percent(value: number): string {
     <div class="gap-6 grid content-start">
       <RangeControl v-model="expand" label="expand" :min="0" :max="1" :step="0.01" :format="{ style: 'percent' }" />
       <ChoiceControl v-model="choice" label="photo" :options="choices" />
-      <SwitchControl v-model="fill" label="fill" hint="what the nearer slices covered" />
+      <SwitchControl v-model="fill" label="fill" hint="fill gaps behind closer slices" />
       <ol class="panel m-0 p-0 list-none" @pointerleave="active = undefined">
         <li
           v-for="(name, index) in NAMES"
@@ -208,10 +208,8 @@ function percent(value: number): string {
         </li>
       </ol>
       <p class="text-sm muted leading-relaxed m-0">
-        Each slice holds the pixels within one band of the depth map, nearest first. Where nearer slices covered it, there is no real
-        colour, so it is filled from what surrounds the gap. Pull the slider back and they add up to the photo again.
-        The shader does the same with many more, thinner layers, and shifts each by how near it is: what you see is
-        those layers sliding over each other.
+        Each slice holds the pixels from one depth band, starting from the foreground. Areas hidden behind closer slices have no pixel data, so they are filled from surrounding pixels. Dragging the slider back to 0% reassembles the original photo.
+        The parallax shader uses the same idea with many thinner layers, shifting each layer according to its depth so closer objects move over farther ones.
       </p>
     </div>
   </div>
