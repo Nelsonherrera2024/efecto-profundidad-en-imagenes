@@ -6,7 +6,7 @@ import type { ParallaxPipeline } from './pipeline'
 import type { ModelSession } from './runtime'
 import type { DepthMapCache, ModelCache, StoredDepthMap } from './storage'
 import type { ResolvedTrigger } from './trigger'
-import type { ImgAutoParallaxEventMap, ParallaxDepthSource, ParallaxErrorDetail, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxSource, ParallaxState, ParallaxStats, ParallaxTrigger, ParallaxTriggerTarget, ParallaxView } from './types'
+import type { ImgAutoParallaxEventMap, ParallaxDepthSource, ParallaxErrorDetail, ParallaxFocusBlurOn, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxSource, ParallaxState, ParallaxStats, ParallaxTrigger, ParallaxTriggerTarget, ParallaxView } from './types'
 import { surface } from 'vgpu'
 import { estimateDepth, forgetDepth, getDepth, hasDepth, isDisposed, readModelDepth } from './depth-cache'
 import { CENTRED, fitTransform, parseObjectPosition } from './fit'
@@ -24,6 +24,8 @@ import { clamp1, dimensionToCss, easeFactor, parseEnum, parseNumber } from './ut
 const IDLES: readonly ParallaxIdle[] = ['none', 'sway']
 
 const VIEWS: readonly ParallaxView[] = ['image', 'depth']
+
+const FOCUS_BLUR_ON: readonly ParallaxFocusBlurOn[] = ['always', 'hover']
 
 const LAYERS: readonly ParallaxLayer[] = [
   'image',
@@ -69,6 +71,9 @@ export const DEFAULTS = {
   trigger: 'auto' as ParallaxTrigger,
   idle: 'none' as ParallaxIdle,
   view: 'image' as ParallaxView,
+  focusBlur: 0,
+  focusBlurOn: 'always' as ParallaxFocusBlurOn,
+  /** @deprecated Use `focusBlur`. */
   defocus: 0,
   layer: 'image' as ParallaxLayer,
   cutoff: 0.6,
@@ -159,6 +164,8 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     'invert',
     'idle',
     'view',
+    'focus-blur',
+    'focus-blur-on',
     'defocus',
     'refocus',
     'layer',
@@ -207,7 +214,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #dirty = false
   /** 0..1: how much depth-of-field focus follows the pointer (eased). */
   #follow = 0
-  /** 0..1: how much of `defocus` is applied (eased); `refocus` fades it out unless a pointer is over the image. */
+  /** 0..1: how much of `focusBlur` is applied (eased); `focusBlurOn="hover"` fades it out unless a pointer is over the image. */
   #blur = 1
   /** Keep drawing until this time so the GPU-side focus pull can settle. */
   #settleUntil = 0
@@ -387,15 +394,53 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   set view(value: ParallaxView) { this.setAttribute('view', value) }
 
   /**
-   * Depth of field (0–1, default 0 = off). Focus follows whatever is under the
-   * pointer (or the idle sway); at rest it falls back to `focus-depth`.
+   * Depth of field: how strongly depths away from the focus blur (0–1, default 0 = off).
+   * Focus follows whatever is under the pointer (or tilt, or the idle sway); at rest
+   * it falls back to `focus-depth`.
    */
-  get defocus(): number { return parseNumber(this.getAttribute('defocus'), DEFAULTS.defocus, 0, 1) }
-  set defocus(value: number) { this.setAttribute('defocus', String(value)) }
+  get focusBlur(): number {
+    // The deprecated `defocus` attribute still counts when `focus-blur` is not set.
+    return parseNumber(this.getAttribute('focus-blur') ?? this.getAttribute('defocus'), DEFAULTS.focusBlur, 0, 1)
+  }
 
-  /** Bring the whole image back into focus unless a pointer is over it: depth of field only while hovering, never with gyro, sway, or `setPointer`. */
-  get refocus(): boolean { return this.hasAttribute('refocus') }
-  set refocus(value: boolean) { this.toggleAttribute('refocus', value) }
+  set focusBlur(value: number) {
+    this.removeAttribute('defocus')
+    this.setAttribute('focus-blur', String(value))
+  }
+
+  /**
+   * When `focus-blur` shows: `always` (default), or `hover`: only while a pointer is
+   * over the image, sharp otherwise (gyro, sway and `setPointer` keep it sharp).
+   */
+  get focusBlurOn(): ParallaxFocusBlurOn {
+    const value = this.getAttribute('focus-blur-on')
+    if (value === null && this.hasAttribute('refocus'))
+      return 'hover'
+    return parseEnum(value, FOCUS_BLUR_ON, DEFAULTS.focusBlurOn)
+  }
+
+  set focusBlurOn(value: ParallaxFocusBlurOn) {
+    this.removeAttribute('refocus')
+    this.setAttribute('focus-blur-on', value)
+  }
+
+  /** @deprecated Use `focusBlur` (`focus-blur`). */
+  get defocus(): number { return this.focusBlur }
+  set defocus(value: number) {
+    warnFocusRename('defocus')
+    this.focusBlur = value
+  }
+
+  /** @deprecated Use `focusBlurOn = 'hover'` (`focus-blur-on="hover"`). */
+  get refocus(): boolean { return this.focusBlurOn === 'hover' }
+  set refocus(value: boolean) {
+    warnFocusRename('refocus')
+    this.removeAttribute('refocus')
+    if (value)
+      this.setAttribute('focus-blur-on', 'hover')
+    else
+      this.removeAttribute('focus-blur-on')
+  }
 
   /**
    * `foreground` draws only what is nearer than `cutoff`; `flat` draws the whole photo
@@ -540,14 +585,18 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       case 'disabled':
         this.#sync()
         break
-      case 'refocus':
-        // Start in the right state rather than fading on the first frame.
-        if (!this.#hasDepth) {
-          this.#blur = value === null
-            ? 1
-            : 0
-        }
+      case 'defocus':
+        if (value !== null)
+          warnFocusRename(name)
         this.#requestRedraw()
+        break
+      case 'refocus':
+        if (value !== null)
+          warnFocusRename(name)
+        this.#onFocusBlurOnChange()
+        break
+      case 'focus-blur-on':
+        this.#onFocusBlurOnChange()
         break
       case 'invert':
         if (value !== null)
@@ -577,6 +626,16 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   }
 
   // ---- internals -------------------------------------------------------------
+
+  /** Before there is depth, start in the right blur state rather than fading on the first frame. */
+  #onFocusBlurOnChange(): void {
+    if (!this.#hasDepth) {
+      this.#blur = this.focusBlurOn === 'hover'
+        ? 0
+        : 1
+    }
+    this.#requestRedraw()
+  }
 
   get #active(): boolean {
     return this.isConnected && !this.disabled && hasWebGpu()
@@ -1019,7 +1078,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       strength: this.strength,
       focus: this.focusDepth,
       depthView: this.view === 'depth',
-      blur: this.defocus * this.#blur,
+      blur: this.focusBlur * this.#blur,
       // Over the image, focus on what is under the pointer itself, whatever the multiplier.
       focusPoint: this.#focusUv ?? [this.#pointer[0] * 0.5 + 0.5, this.#pointer[1] * 0.5 + 0.5],
       follow: this.#follow,
@@ -1077,9 +1136,9 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     const followGoal = steering || swaying
       ? 1
       : 0
-    // `refocus` keeps depth of field for a pointer over the image: gyro, sway, and
-    // `setPointer` steer without one, so the image stays sharp for them.
-    const blurGoal = !this.refocus || (steering && this.#focusUv)
+    // `focus-blur-on="hover"` keeps depth of field for a pointer over the image: gyro,
+    // sway, and `setPointer` steer without one, so the image stays sharp for them.
+    const blurGoal = this.focusBlurOn === 'always' || (steering && this.#focusUv)
       ? 1
       : 0
     if (Math.abs(followGoal - this.#follow) > 1e-3) {
@@ -1106,7 +1165,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
         this.#pointer[axis] = this.#target[axis]
       }
     }
-    if (moving && this.defocus > 0)
+    if (moving && this.focusBlur > 0)
       this.#settleUntil = now + 800
     if (!moving && !this.#dirty && !swaying && now > this.#settleUntil) {
       this.#lastTick = undefined
@@ -1387,6 +1446,12 @@ async function loadImage(url: string): Promise<HTMLImageElement> {
   image.src = url
   await image.decode()
   return image
+}
+
+function warnFocusRename(name: string): void {
+  warnOnce(name, name === 'defocus'
+    ? '`defocus` is deprecated: use `focus-blur` (the `focusBlur` property).'
+    : '`refocus` is deprecated: use `focus-blur-on="hover"` (the `focusBlurOn` property).')
 }
 
 const warned = new Set<string>()

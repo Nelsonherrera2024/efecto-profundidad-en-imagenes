@@ -84,6 +84,13 @@ export type ParallaxMultiplier = number | ParallaxMultiplierOptions
 /** Motion when nobody is interacting. */
 export type ParallaxIdle = 'none' | 'sway'
 
+/**
+ * When `focusBlur` shows:
+ * - `always` (default): whenever blur is on; focus follows the pointer, tilt or sway
+ * - `hover`: only while a pointer is over the image; sharp otherwise
+ */
+export type ParallaxFocusBlurOn = 'always' | 'hover'
+
 /** What the canvas shows: the photo, or the estimated depth (near = bright). */
 export type ParallaxView = 'image' | 'depth'
 
@@ -142,9 +149,16 @@ export interface ParallaxOptions {
   idle?: ParallaxIdle
   /** `depth` shows the estimated depth map instead of the photo (default `image`). */
   view?: ParallaxView
-  /** Depth of field (0–1, default 0 = off). Focus follows the pointer; at rest it falls back to `focusDepth`. */
+  /**
+   * Depth of field: how strongly depths away from the focus blur (0–1, default 0 = off).
+   * Focus follows the pointer; at rest it falls back to `focusDepth`.
+   */
+  focusBlur?: number
+  /** When `focusBlur` shows: `always` (default), or only while a pointer is over the image (`hover`). */
+  focusBlurOn?: ParallaxFocusBlurOn
+  /** @deprecated Use `focusBlur`. */
   defocus?: number
-  /** Bring the whole image back into focus while the pointer is not over it. */
+  /** @deprecated Use `focusBlurOn: 'hover'`. */
   refocus?: boolean
   /** Which part of the photo to draw (default `image`); stack layers for a lock-screen depth effect. */
   layer?: ParallaxLayer

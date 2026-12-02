@@ -34,7 +34,7 @@ defineImgAutoParallax('depth-img')
   src="/photo.jpg"
   alt="A mountain lake"
   width="1280" height="960"
-  defocus="0.6"
+  focus-blur="0.6"
 ></img-auto-parallax>
 ```
 
@@ -99,8 +99,9 @@ Every `<img>` attribute is forwarded to the inner image (`src`, `srcset`, `sizes
 | `model` | `depth-anything` | `depth-anything` (bundled), `midas` (64 MB, on demand), `fastdepth` (5 MB, bundled), or a `registerModel()` name. |
 | `strength` | `0.03` | Maximum displacement, as a fraction of the image height (0–0.3). |
 | `focus-depth` | `0.5` | Which depth stays still: 0 = background, 1 = foreground. |
-| `defocus` | `0` | Depth of field (0–1). Focus pulls to whatever is under the pointer, and falls back to `focus-depth` at rest. |
-| `refocus` | `false` | With `defocus`, bring the whole image back into focus while the pointer is not over it. |
+| `focus-blur` | `0` | Depth of field (0–1): how strongly depths away from the focus blur. Focus pulls to whatever is under the pointer (or tilt, or sway), and falls back to `focus-depth` at rest. |
+| `focus-blur-on` | `always` | When the blur shows: `always`, or `hover`: only while a pointer is over the image, sharp otherwise (gyro, sway and `setPointer()` keep it sharp). |
+| `defocus`, `refocus` | — | Deprecated, still understood with a console warning: `defocus` is `focus-blur`, `refocus` is `focus-blur-on="hover"`. |
 | `trigger` | `auto` | `hover` (the pointer), `gyro` (device tilt), `scroll` (scrolling), `manual` (only `setPointer()`), or `auto`: gyro on touch, hover elsewhere. Combine with spaces, e.g. `hover gyro scroll`. Deprecated but still understood, with a console warning: `self-hover` (now `hover`), `page-hover` (`hover` with `trigger-hover-target="document"`) and `both` (`hover gyro`). |
 | `trigger-target` | `self` | What `hover` and `scroll` follow. `self`: the pointer over this image, and where it sits in the viewport. `document`: the pointer anywhere on the page, measured from this image so every image leans toward it, and how far the page has scrolled (top to bottom). A CSS selector such as `#hero`: the pointer over that element, across its box, and where that element sits in the viewport (say, the section a sticky image is pinned in). A selector is looked up in the element's own root (document or shadow root) first. |
 | `trigger-hover-target` | — | What `hover` follows, overriding `trigger-target`. |
@@ -207,7 +208,7 @@ img-auto-parallax[data-active] {
 
 ## Precompiled depth maps
 
-Run the model once at build time instead of in every visitor's browser. Pages then load only the photo and a small grayscale PNG (near is bright, at the model's resolution), with no model, ONNX Runtime or wasm. With `src-depth` set, everything else (parallax, `defocus`, `view="depth"`, `layer`) works the same; `model` and `resolution` no longer apply.
+Run the model once at build time instead of in every visitor's browser. Pages then load only the photo and a small grayscale PNG (near is bright, at the model's resolution), with no model, ONNX Runtime or wasm. With `src-depth` set, everything else (parallax, `focus-blur`, `view="depth"`, `layer`) works the same; `model` and `resolution` no longer apply.
 
 ```html
 <img-auto-parallax
