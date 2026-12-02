@@ -135,12 +135,15 @@ const idleOptions = [
   { value: 'sway' as const, label: 'sway', description: 'Drift gently on its own while nobody interacts.' },
 ]
 const RESOLUTION_NOTES: Record<number, string> = {
-  266: 'Fastest, with the softest depth edges.',
+  182: 'Fastest, with the softest depth edges.',
+  266: 'Very fast, soft edges.',
   392: 'Faster, a little softer.',
   518: 'The default: the size the model was trained at.',
-  770: 'Sharpest depth edges, and the slowest.',
+  644: 'Sharper edges, slower.',
+  770: 'Sharp edges, and slower still.',
+  1022: 'Sharpest depth edges, and much slower.',
 }
-const resolutionOptions = [266, 392, 518, 770].map(value => ({
+const resolutionOptions = [182, 266, 392, 518, 644, 770, 1022].map(value => ({
   value,
   label: String(value),
   description: RESOLUTION_NOTES[value],
