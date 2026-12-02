@@ -139,7 +139,7 @@ onMounted(() => {
       element.refresh()
     }
     depthLabel.value = refreshing
-      ? 'making depth again…'
+      ? 'estimating depth…'
       : depthSource === 'shared' || depthSource === null || depthTime === null
         ? 'depth reused'
         : `depth ${DEPTH_VERBS[depthSource]} ${Math.round(depthTime)} ms`
@@ -165,14 +165,14 @@ const statusLabel = computed(() => {
 })
 
 /** Shown on the model and resolution hints while the precompiled map stands in for them. */
-const PRECOMPILED_NOTE = ' Not used now: the precompiled map was made with depth-anything at 518.'
+const PRECOMPILED_NOTE = ' Ignored while using the precompiled map, which was generated with depth-anything at 518 px.'
 // `manual` needs your own code, so it is left out; none pressed is `auto`.
 const TRIGGER_WORDS = ['hover', 'gyro', 'scroll'] as const
 type TriggerWord = (typeof TRIGGER_WORDS)[number]
 const triggerOptions = [
-  { value: 'hover' as const, label: 'hover', description: 'The pointer: over the image, or anywhere on the page with target document.' },
-  { value: 'gyro' as const, label: 'gyro', description: 'Device tilt (asks for permission on iOS).' },
-  { value: 'scroll' as const, label: 'scroll', description: 'Scrolling: where the image sits in the viewport, or how far the page has scrolled with target document.' },
+  { value: 'hover' as const, label: 'hover', description: 'Tracks pointer movement over the image, or across the whole page when trigger-target is document.' },
+  { value: 'gyro' as const, label: 'gyro', description: 'Tracks device tilt. Prompts for motion permission on iOS.' },
+  { value: 'scroll' as const, label: 'scroll', description: 'Tracks the image position in the viewport, or overall page scroll when trigger-target is document.' },
 ]
 /** The pressed trigger words, in a fixed order; none is `auto`. */
 const triggerWords = computed<TriggerWord[]>({
@@ -180,8 +180,8 @@ const triggerWords = computed<TriggerWord[]>({
   set: words => (settings.trigger = TRIGGER_WORDS.filter(word => words.includes(word)).join(' ') || 'auto'),
 })
 const targetOptions = [
-  { value: 'self' as const, label: 'self', description: 'This image: the pointer over it, and where it sits in the viewport.' },
-  { value: 'document' as const, label: 'document', description: 'The page: the pointer anywhere (every image leans toward it), and how far the page has scrolled.' },
+  { value: 'self' as const, label: 'self', description: 'Tracks pointer position over this image and where it sits in the viewport.' },
+  { value: 'document' as const, label: 'document', description: 'Tracks the pointer anywhere on the page and overall page scroll progress.' },
 ]
 /** What to do to see it move, under the result. */
 const steerHint = computed(() => {
@@ -197,21 +197,21 @@ const steerHint = computed(() => {
     : 'hover the image'
 })
 const focusBlurOnOptions = [
-  { value: 'always' as const, label: 'always', description: 'Blur whenever it is on: focus follows the pointer, tilt or sway.' },
-  { value: 'hover' as const, label: 'hover', description: 'Blur only while the pointer is over the image; sharp otherwise.' },
+  { value: 'always' as const, label: 'always', description: 'Keeps depth-of-field blur active at all times while focus follows the pointer, tilt, or sway.' },
+  { value: 'hover' as const, label: 'hover', description: 'Applies blur only while the pointer is over the image and keeps it sharp otherwise.' },
 ]
 const idleOptions = [
-  { value: 'none' as const, label: 'none', description: 'Rest at the centre while nobody interacts.' },
-  { value: 'sway' as const, label: 'sway', description: 'Drift gently on its own while nobody interacts.' },
+  { value: 'none' as const, label: 'none', description: 'Stays centered when there is no input.' },
+  { value: 'sway' as const, label: 'sway', description: 'Drifts gently when there is no input.' },
 ]
 const RESOLUTION_NOTES: Record<number, string> = {
   182: 'Fastest, with the softest depth edges.',
-  266: 'Very fast, soft edges.',
-  392: 'Faster, a little softer.',
-  518: 'The default: the size the model was trained at.',
-  644: 'Sharper edges, slower.',
-  770: 'Sharp edges, and slower still.',
-  1022: 'Sharpest depth edges, and much slower.',
+  266: 'Very fast, with soft edges.',
+  392: 'Faster, with slightly softer edges.',
+  518: 'Default resolution that the model was trained at.',
+  644: 'Sharper edges, slower inference.',
+  770: 'Sharp edges, noticeably slower.',
+  1022: 'Sharpest edges, much slower.',
 }
 const resolutionOptions = [182, 266, 392, 518, 644, 770, 1022].map(value => ({
   value,
@@ -220,22 +220,22 @@ const resolutionOptions = [182, 266, 392, 518, 644, 770, 1022].map(value => ({
 }))
 /** What each control does, shown on hover or focus of its name. */
 const DESCRIPTIONS = {
-  precompiled: 'Load a depth map made at build time (src-depth) instead of running a model in your browser.',
-  reuseDepth: 'Reuse a depth map already made for this image, model and resolution. Off, every change makes it again, so its time is fresh.',
-  model: 'The depth network that runs on your GPU. Bigger is more accurate, smaller loads faster.',
-  resolution: 'Long side of the image the model sees, in px. Higher is sharper and slower.',
-  depthView: 'view="depth": show the estimated depth (near is bright) instead of the photo.',
-  strength: 'How far the nearest and farthest parts move, as a fraction of the image height.',
-  smoothing: 'How long the image takes to catch up with the input. 0 follows it immediately.',
-  trigger: 'What steers the image: press several to combine them, none for auto (tilt or scroll on touch devices, hover elsewhere).',
-  triggerTarget: 'What hover and scroll follow: this image, or the whole page. Also takes a selector, e.g. #hero.',
-  idle: 'What the image does while nobody interacts.',
-  multiplierX: 'Scale horizontal motion: negative reverses it, 0 keeps it still.',
-  multiplierY: 'Scale vertical motion: negative reverses it, 0 keeps it still.',
-  focusDepth: 'Which depth stays still: 0 is the background, 1 the foreground.',
-  focusBlur: 'Depth of field: blur what is nearer or farther than the focus, which follows the pointer.',
-  focusBlurOn: 'When the blur shows: always, or only while the pointer is over the image.',
-  disabled: 'Behave exactly like a plain <img>: no model, no GPU work.',
+  precompiled: 'Loads a build-time depth map via src-depth instead of running a model in the browser.',
+  reuseDepth: 'Reuses an existing depth map for this image, model, and resolution. Turn off to re-run estimation on every change and measure fresh timing.',
+  model: 'Depth model that runs on your GPU. Larger models give better detail; smaller models load faster.',
+  resolution: 'Long side of the model input in pixels. Higher values give sharper edges but run slower.',
+  depthView: 'Displays the depth map (brighter is closer) instead of the photo via view="depth".',
+  strength: 'Maximum shift between foreground and background as a fraction of the image height.',
+  smoothing: 'Easing duration in milliseconds. Set to 0 to follow input immediately.',
+  trigger: 'Input sources that drive motion. Select multiple to combine them, or leave all off for auto (tilt or scroll on touch devices, hover elsewhere).',
+  triggerTarget: 'What hover and scroll track, either this image or the whole page. Attributes also accept a CSS selector such as #hero.',
+  idle: 'Motion behavior when there is no user input.',
+  multiplierX: 'Horizontal motion scale. Negative values reverse direction and 0 locks the axis.',
+  multiplierY: 'Vertical motion scale. Negative values reverse direction and 0 locks the axis.',
+  focusDepth: 'Depth plane that stays still, from 0 for the background to 1 for the foreground.',
+  focusBlur: 'Depth-of-field blur strength for areas closer or farther than the current focus point.',
+  focusBlurOn: 'Whether blur stays on continuously or appears only while hovering the image.',
+  disabled: 'Renders as a plain <img> with no model download and no GPU work.',
 } as const
 const plain = { maximumFractionDigits: 3 }
 

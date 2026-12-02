@@ -1,6 +1,6 @@
 # img-auto-parallax-build
 
-Build-time tools for [img-auto-parallax](https://github.com/antfu/img-auto-parallax): run the depth model once, at build time, instead of in every visitor's browser. Pages then load only the photo and a small grayscale PNG, with no model, ONNX Runtime or wasm.
+Build-time depth map generation for [img-auto-parallax](https://github.com/antfu/img-auto-parallax). Run the depth model once during your build instead of in every visitor's browser. Pages then load the photo and a small grayscale PNG without downloading the model, ONNX Runtime, or WebAssembly.
 
 ```sh
 pnpm add -D img-auto-parallax-build
@@ -41,4 +41,4 @@ const { generated, cached } = await precompute('public/images/*.jpg')
 
 ## License
 
-MIT. The bundled model is Apache-2.0, see [`models/NOTICE.md`](https://github.com/antfu/img-auto-parallax/blob/main/packages/img-auto-parallax/models/NOTICE.md).
+MIT. The bundled model is licensed under Apache-2.0. See [`models/NOTICE.md`](https://github.com/antfu/img-auto-parallax/blob/main/packages/img-auto-parallax/models/NOTICE.md).

@@ -24,9 +24,9 @@ Powered by [vgpu](https://vgpu.sh) by Vercel.
 
 ## Requirements
 
-- **HTTPS**: Serve the page over `https://` (or `localhost` in development) for device tilt and WebGPU.
-- **WebGL fallback**: Depth estimation needs WebGPU. For devices without a WebGPU adapter, supply a precompiled map with `src-depth` and the default image layer will render with WebGL. Depth of field and separate foreground/background layers require WebGPU.
-- **Gyro permission**: iOS Safari asks before sharing device motion, and only from a user gesture. A tap on an image asks automatically; to ask yourself, use `getGyroPermission()` and `requestGyroPermission()` from a click handler. With `trigger="auto"`, touch devices fall back to scroll position until tilt readings arrive (respecting reduced motion).
+- **HTTPS.** WebGPU and device motion events require a secure context. Serve the page over `https://`, or use `localhost` during development. Over plain `http://`, every element renders as a normal `<img>`.
+- **WebGL fallback.** Live depth estimation requires WebGPU. On devices without a WebGPU adapter, provide a precompiled depth map with `src-depth` and the default image layer renders with WebGL. Depth of field and separate foreground/background layers require WebGPU.
+- **Gyro permission.** iOS Safari requires a user gesture before sharing device motion. Tapping an image prompts automatically. To prompt from your own UI, call `getGyroPermission()` and `requestGyroPermission()` inside a click handler. With `trigger="auto"`, touch devices fall back to scroll position until valid tilt readings arrive (respecting reduced motion).
 
 ## Development
 
@@ -46,6 +46,6 @@ pnpm run ci     # lint, typecheck, knip, build, test
 
 ## License
 
-[MIT](./LICENSE.md). 
+[MIT](./LICENSE.md).
 
-The bundled model is Apache-2.0, see [`models/NOTICE.md`](https://github.com/antfu/img-auto-parallax/blob/main/packages/img-auto-parallax/models/NOTICE.md).
+The bundled model is licensed under Apache-2.0. See [`models/NOTICE.md`](https://github.com/antfu/img-auto-parallax/blob/main/packages/img-auto-parallax/models/NOTICE.md).
