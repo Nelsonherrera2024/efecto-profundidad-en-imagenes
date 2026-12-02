@@ -19,6 +19,8 @@ export interface Settings {
   refocus: boolean
   /** Playground only: use its build-time depth map instead of running a model. */
   precompiled: boolean
+  /** Playground only: reuse a depth map already made for this image instead of making it again. */
+  reuseDepth: boolean
 }
 
 /** The library's own defaults: snippets only list what differs. */
@@ -37,6 +39,7 @@ const LIBRARY_DEFAULTS: Readonly<Settings> = {
   defocus: DEFAULTS.defocus,
   refocus: false,
   precompiled: false,
+  reuseDepth: true,
 }
 
 /** How every demo on the page looks: gentle drift, slower easing, light focus that clears when you look away. */

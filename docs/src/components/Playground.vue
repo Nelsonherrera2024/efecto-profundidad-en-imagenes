@@ -114,16 +114,30 @@ const fps = ref<number>()
 let statsTimer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   let last: { frames: number, at: number } | undefined
+  /** A `refresh()` is under way: stats still describe the reused map until it lands. */
+  let refreshing = false
   statsTimer = setInterval(() => {
     const element = subject.value
     if (!element || element.state !== 'ready') {
       depthLabel.value = fps.value = last = undefined
+      refreshing = false
       return
     }
     const { depthSource, depthTime, frames } = element.stats
-    depthLabel.value = depthSource === 'shared' || depthSource === null || depthTime === null
-      ? 'depth reused'
-      : `depth ${DEPTH_VERBS[depthSource]} ${Math.round(depthTime)} ms`
+    const reused = depthSource === 'shared' || depthSource === 'stored'
+    if (!reused)
+      refreshing = false
+    // With reuse off, a reused map (from the shared cache or `cache-depth-map`) is made
+    // again. Reusing is instant, so this never runs two estimates at once.
+    if (reused && !settings.reuseDepth && !refreshing) {
+      refreshing = true
+      element.refresh()
+    }
+    depthLabel.value = refreshing
+      ? 'making depth again…'
+      : depthSource === 'shared' || depthSource === null || depthTime === null
+        ? 'depth reused'
+        : `depth ${DEPTH_VERBS[depthSource]} ${Math.round(depthTime)} ms`
     const at = performance.now()
     // Frames drawn per second since the last sample; 0 while the image is still.
     fps.value = last
@@ -183,6 +197,7 @@ const resolutionOptions = [182, 266, 392, 518, 644, 770, 1022].map(value => ({
 /** What each control does, shown on hover or focus of its name. */
 const DESCRIPTIONS = {
   precompiled: 'Load a depth map made at build time (src-depth) instead of running a model in your browser.',
+  reuseDepth: 'Reuse a depth map already made for this image, model and resolution. Off, every change makes it again, so its time is fresh.',
   model: 'The depth network that runs on your GPU. Bigger is more accurate, smaller loads faster.',
   resolution: 'Long side of the image the model sees, in px. Higher is sharper and slower.',
   depthView: 'view="depth": show the estimated depth (near is bright) instead of the photo.',
@@ -392,6 +407,7 @@ function columnBorders(index: number): string[] {
       <div class="p-3.5 gap-4 grid content-start">
         <template v-if="column.id === 'model'">
           <SwitchControl v-model="precompiledSwitch" label="use precompiled depth map" :description="precompiledAvailable ? DESCRIPTIONS.precompiled : 'Uploads have no precompiled depth map, so the model runs in your browser.'" :disabled="!precompiledAvailable" />
+          <SwitchControl v-model="settings.reuseDepth" label="reuse cached depth map" :description="DESCRIPTIONS.reuseDepth" />
           <div class="gap-4 grid transition-opacity" :class="usingPrecompiled ? 'opacity-40' : ''">
             <ChoiceControl v-model="settings.model" label="model" :description="DESCRIPTIONS.model + (usingPrecompiled ? PRECOMPILED_NOTE : '')" :options="modelOptions" />
             <ChoiceControl v-model="settings.resolution" label="resolution" :description="DESCRIPTIONS.resolution + (usingPrecompiled ? PRECOMPILED_NOTE : '')" :options="resolutionOptions" />
