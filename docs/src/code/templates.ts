@@ -247,10 +247,12 @@ templates['lock-screen'] = {
   lang: 'html',
   code: `<div class="lock-screen">
   <img-auto-parallax src="/fern.jpg"
-    layer="background" cutoff="SLOT_cutoff" strength="0.05" trigger="page-hover gyro" />
+    layer="background" cutoff="SLOT_cutoff" strength="0.05"
+    trigger="hover gyro" trigger-hover-target="document" />
   <time class="clock">SLOT_time</time>
   <img-auto-parallax src="/fern.jpg"
-    layer="foreground" cutoff="SLOT_cutoff" strength="0.05" trigger="page-hover gyro" />
+    layer="foreground" cutoff="SLOT_cutoff" strength="0.05"
+    trigger="hover gyro" trigger-hover-target="document" />
 </div>
 
 <script type="module">

@@ -52,11 +52,12 @@ onBeforeUnmount(() => document.removeEventListener('click', onClick))
       <DialogTitle class="sr-only">
         {{ attrs.alt || 'Image' }}
       </DialogTitle>
-      <!-- Page-hover: the pointer anywhere in the viewer steers it, including the margin around the photo. -->
+      <!-- The pointer anywhere in the viewer steers it, including the margin around the photo. -->
       <img-auto-parallax
         v-if="open"
         v-bind="attrs"
-        trigger="page-hover gyro"
+        trigger="hover gyro"
+        trigger-hover-target="document"
         class="zoom-image"
       />
       <DialogClose class="zoom-close" aria-label="Close">

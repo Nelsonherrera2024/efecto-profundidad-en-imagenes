@@ -178,7 +178,7 @@ Types live in `img-auto-parallax/types`, which has no runtime code, so it is saf
 import type { ParallaxOptions } from 'img-auto-parallax/types'
 
 // every option as a camelCase property, all optional
-const options: ParallaxOptions = { strength: 0.05, trigger: 'page-hover gyro', layer: 'foreground' }
+const options: ParallaxOptions = { strength: 0.05, trigger: 'hover gyro', triggerHoverTarget: 'document', layer: 'foreground' }
 Object.assign(document.querySelector('img-auto-parallax')!, options)
 ```
 
@@ -323,9 +323,11 @@ Put content between a photo and its own foreground: two copies of one image with
 ```html
 <div class="lock-screen">
   <img-auto-parallax src="/fern.jpg"
-    layer="background" cutoff="0.55" strength="0.05" trigger="page-hover gyro" />
+    layer="background" cutoff="0.55" strength="0.05"
+    trigger="hover gyro" trigger-hover-target="document" />
   <time class="clock">09:41</time>
   <img-auto-parallax src="/fern.jpg"
-    layer="foreground" cutoff="0.55" strength="0.05" trigger="page-hover gyro" />
+    layer="foreground" cutoff="0.55" strength="0.05"
+    trigger="hover gyro" trigger-hover-target="document" />
 </div>
 ```
