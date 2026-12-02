@@ -8,7 +8,7 @@ import GyroBanner from './components/GyroBanner.vue'
 import LayerStack from './components/LayerStack.vue'
 import Playground from './components/Playground.vue'
 import Zoom from './components/Zoom.vue'
-import { depthFor, pageProps } from './composables/settings'
+import { depthFor, pageProps, usesTouchInput } from './composables/settings'
 import { gallery, photos } from './gallery'
 
 const GITHUB = 'https://github.com/antfu/img-auto-parallax'
@@ -41,7 +41,7 @@ const layers = [
     step: '01',
     title: 'image',
     meta: '<img>',
-    text: 'A plain <img>, rendered first. It is what you see until depth is ready, and what stays without WebGPU.',
+    text: 'A plain <img>, rendered first. It is what you see until depth is ready, and what stays if rendering is unavailable.',
     props: null,
   },
   {
@@ -114,7 +114,7 @@ const attributes = [
   ['focus-depth', '0.5', 'Which depth stays still: 0 = background, 1 = foreground.'],
   ['focus-blur', '0', 'Depth of field (0–1): how strongly depths away from the focus blur. Focus pulls to whatever is under the pointer, and falls back to `focus-depth` at rest. Replaces `defocus` (deprecated).'],
   ['focus-blur-on', 'always', 'When the blur shows: `always`, or `hover`: only while a pointer is over the image, sharp otherwise. Replaces `refocus` (deprecated; `refocus` is `focus-blur-on="hover"`).'],
-  ['trigger', 'auto', '`hover` (the pointer), `gyro` (device tilt), `scroll` (scrolling), `manual` (only setPointer()), or `auto`: gyro on touch, hover elsewhere. Combine with spaces, e.g. `hover gyro scroll`. Deprecated: `self-hover` (now `hover`), `page-hover` (`hover` with `trigger-hover-target="document"`), `both` (`hover gyro`).'],
+  ['trigger', 'auto', '`hover` (the pointer), `gyro` (device tilt), `scroll` (scrolling), `manual` (only setPointer()), or `auto`: tilt on touch screens (falling back to scroll until tilt readings arrive, unless reduced motion is enabled), hover elsewhere. Combine with spaces, e.g. `hover gyro scroll`. Deprecated: `self-hover` (now `hover`), `page-hover` (`hover` with `trigger-hover-target="document"`), `both` (`hover gyro`).'],
   ['trigger-target', 'self', 'What `hover` and `scroll` follow. `self`: the pointer over this image, and where it sits in the viewport. `document`: the pointer anywhere on the page (every image leans toward it), and how far the page has scrolled. A selector such as `#hero`: the pointer over that element, and where it sits in the viewport (say, the section a sticky image is pinned in).'],
   ['trigger-hover-target', '—', 'What `hover` follows, overriding `trigger-target`.'],
   ['trigger-scroll-target', '—', 'What `scroll` follows, overriding `trigger-target`.'],
@@ -191,11 +191,16 @@ function playHero(): void {
 // start the intro (and the 7 s carousel clock) once the current photo is ready to move.
 /** The inner <img> has loaded. */
 const heroLoaded = ref(heroImages.map(() => false))
-/** The element has settled: depth is live, or it fell back to a plain image. */
-const heroSettled = ref(heroImages.map(() => false))
-const heroReady = computed(() => heroLoaded.value[heroIndex.value]! && heroSettled.value[heroIndex.value]!)
+/** Each photo settles with a rendered depth map or a plain image. */
+const heroDepth = ref<('ready' | 'plain' | undefined)[]>(heroImages.map(() => undefined))
+const heroReady = computed(() => heroLoaded.value[heroIndex.value]! && heroDepth.value[heroIndex.value] !== undefined)
 /** The intro plays once, and never after another photo has been picked. */
 let heroIntroDone = false
+function finishHeroIntro(): void {
+  heroIntroDone = true
+  cancelAnimationFrame(heroFrame)
+  heroClock.value = Infinity
+}
 watch(heroReady, (ready) => {
   if (!ready)
     return
@@ -207,7 +212,7 @@ watch(heroReady, (ready) => {
 })
 
 const heroTyped = computed(() => Math.round(Math.min(1, Math.max(0, (heroClock.value - TYPE_AT) / TYPE_FOR)) * SUFFIX.length))
-const heroLive = computed(() => heroTyped.value === SUFFIX.length)
+const heroLive = computed(() => heroTyped.value === SUFFIX.length && heroDepth.value[heroIndex.value] === 'ready')
 const heroStatus = computed(() => !heroReady.value
   ? 'loading'
   : heroLive.value
@@ -251,9 +256,7 @@ const heroLeaving = ref<number>()
 let heroLeaveTimer: ReturnType<typeof setTimeout> | undefined
 watch(heroIndex, (_, previous) => {
   // Moving on (or picking another photo) ends the intro: every later photo is live from the start.
-  heroIntroDone = true
-  cancelAnimationFrame(heroFrame)
-  heroClock.value = Infinity
+  finishHeroIntro()
   heroLeaving.value = previous
   clearTimeout(heroLeaveTimer)
   heroLeaveTimer = setTimeout(() => (heroLeaving.value = undefined), 1000)
@@ -275,13 +278,19 @@ function showHero(index: number): void {
   restartHero()
 }
 onMounted(() => {
+  // A phone can already be tilting on first paint. An early tap also copies this
+  // photo's settings into the viewer, so its strength must be ready from the start.
+  if (usesTouchInput())
+    finishHeroIntro()
   // The page is prerendered: an element can finish (or fall back) while the HTML hydrates,
   // before the listeners above exist, so catch up on what already happened.
   heroFigure.value!.querySelectorAll('img-auto-parallax').forEach((element, index) => {
     if (element.complete && element.naturalWidth)
       heroLoaded.value[index] = true
-    if (['ready', 'unsupported', 'error'].includes(element.state))
-      heroSettled.value[index] = true
+    if (element.state === 'ready')
+      heroDepth.value[index] = 'ready'
+    else if (element.state === 'unsupported' || element.state === 'error')
+      heroDepth.value[index] = 'plain'
   })
   heroObserver = new IntersectionObserver(([entry]) => {
     heroInView.value = !!entry?.isIntersecting
@@ -412,8 +421,8 @@ const multiplierCode = code('multiplier')
               :aria-hidden="index === heroIndex ? undefined : 'true'"
               style="width: 100%; height: 100%; object-fit: cover; background: transparent"
               @load="heroLoaded[index] = true"
-              @parallax-ready="heroSettled[index] = true"
-              @parallax-error="heroSettled[index] = true"
+              @parallax-ready="heroDepth[index] = 'ready'"
+              @parallax-error="heroDepth[index] = 'plain'"
             />
             <div class="hero-loading" aria-hidden="true">
               <span class="hero-spinner" />loading depth
@@ -742,7 +751,7 @@ const multiplierCode = code('multiplier')
           <span class="text-[13px] text-[var(--strong)] font-mono">https</span>
           <span class="text-sm muted leading-relaxed">
             WebGPU only exists in secure contexts: serve the page over <code>https://</code> (or <code>localhost</code> in development).
-            On plain <code>http://</code>, or without WebGPU, every image stays a plain <code>&lt;img&gt;</code>.
+            A precompiled <code>src-depth</code> map lets the default image layer use WebGL when a WebGPU adapter is unavailable.
           </span>
         </div>
         <div class="px-3 py-3 border-t border-[var(--line-faint)] gap-1 grid md:gap-4 md:grid-cols-[150px_minmax(0,1fr)]">
@@ -750,7 +759,8 @@ const multiplierCode = code('multiplier')
           <div class="gap-3 grid">
             <span class="text-sm muted leading-relaxed">
               Some devices ask before sharing motion: iOS Safari needs a permission request from a user gesture, and motion events also require HTTPS.
-              Until it is granted, tilt does nothing and <code>auto</code> images stay still. A tap on an image asks automatically; or ask yourself with
+              On touch screens, <code>auto</code> follows scroll position until tilt readings arrive (respecting reduced motion).
+              Tap an image to ask for access, or request it with
               <code>getGyroPermission()</code> (<code>'prompt' | 'granted' | 'denied' | 'not-required' | 'unavailable'</code>) and <code>requestGyroPermission()</code>, as the banner on this page does.
             </span>
             <CodeBlock filename="gyro.ts" line-numbers :code="gyroCode" />

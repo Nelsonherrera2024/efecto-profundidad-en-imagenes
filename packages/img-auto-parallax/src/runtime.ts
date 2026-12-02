@@ -83,7 +83,7 @@ export function getDefaultModel(): DepthModelOption {
 let warnedWebGpu = false
 
 /**
- * Report, once per page, that WebGPU could not start and images stay plain.
+ * Report, once per page, that WebGPU could not start.
  * Later failures (more elements, more models) stay quiet.
  */
 export function warnWebGpuUnavailable(reason?: unknown): void {
@@ -94,7 +94,7 @@ export function warnWebGpuUnavailable(reason?: unknown): void {
   const hint = insecure
     ? ' WebGPU needs a secure context: serve the page over https:// (or localhost).'
     : ''
-  console.warn(`[img-auto-parallax] WebGPU could not start, so images stay plain.${hint}`, ...(reason === undefined
+  console.warn(`[img-auto-parallax] WebGPU could not start.${hint}`, ...(reason === undefined
     ? []
     : [reason]))
 }

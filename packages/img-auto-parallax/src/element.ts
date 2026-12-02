@@ -7,16 +7,17 @@ import type { ModelSession } from './runtime'
 import type { DepthMapCache, ModelCache, StoredDepthMap } from './storage'
 import type { ResolvedTrigger } from './trigger'
 import type { ImgAutoParallaxEventMap, ParallaxDepthSource, ParallaxErrorDetail, ParallaxFocusBlurOn, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxSource, ParallaxState, ParallaxStats, ParallaxTrigger, ParallaxTriggerTarget, ParallaxView } from './types'
+import type { WebGLRenderer } from './webgl'
 import { surface } from 'vgpu'
 import { estimateDepth, forgetDepth, getDepth, hasDepth, isDisposed, readModelDepth } from './depth-cache'
 import { CENTRED, fitTransform, parseObjectPosition } from './fit'
-import { gyroAvailable, needsGyroPermission, prefersGyro, requestGyroPermission, subscribeGyro } from './gyro'
+import { gyroAvailable, hasGyroReading, needsGyroPermission, prefersTouchInput, requestGyroPermission, subscribeGyro } from './gyro'
 import { parseMultiplier, resolveMultiplier, stringifyMultiplier } from './multiplier'
 import { subscribePagePointer } from './page-pointer'
 import { createParallaxPipeline } from './pipeline'
 import { readPrecompiled, readStored } from './preprocess'
 import { configEvents, getDefaultModel, getDepthMapCache, getModelCache, getModelSession, getRenderGpu, hasWebGpu, warnWebGpuUnavailable } from './runtime'
-import { scrollProgress, subscribeScroll } from './scroll'
+import { prefersReducedMotion, scrollProgress, subscribeReducedMotion, subscribeScroll } from './scroll'
 import { DEPTH_MAP_CACHES, MODEL_CACHES, readDepthMap, writeDepthMap } from './storage'
 import { DEPRECATED_TRIGGERS, documentScrollProgress, parseTriggerTarget, resolveTrigger, triggerTokens } from './trigger'
 import { clamp1, dimensionToCss, easeFactor, parseEnum, parseNumber } from './utils'
@@ -131,6 +132,8 @@ interface GpuView {
   readonly pipeline: ParallaxPipeline
 }
 
+type RenderView = GpuView | { webgl: WebGLRenderer }
+
 // Typed listeners for the element's own events (`parallax-ready`, `parallax-error`).
 // eslint-disable-next-line ts/no-unsafe-declaration-merging
 export interface ImgAutoParallaxElement {
@@ -141,7 +144,7 @@ export interface ImgAutoParallaxElement {
 /**
  * `<img-auto-parallax>`: an `<img>` that estimates depth on the GPU and
  * shifts its layers with the pointer or device tilt. Falls back to the plain
- * image when disabled, without WebGPU, or when the image cannot be read.
+ * image when disabled, without a supported renderer, or when the image cannot be read.
  */
 // eslint-disable-next-line ts/no-unsafe-declaration-merging
 export class ImgAutoParallaxElement extends HTMLElement implements Required<ParallaxOptions> {
@@ -173,9 +176,9 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   ]
 
   readonly #img: HTMLImageElement
-  readonly #canvas: HTMLCanvasElement
-  #view: GpuView | undefined
-  #starting: Promise<void> | undefined
+  #canvas: HTMLCanvasElement
+  #view: RenderView | undefined
+  #starting: number | undefined
   #lifecycle = 0
   #estimateToken = 0
   /** Key (model + resolution + url) of the in-flight or finished estimate. */
@@ -192,6 +195,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #unsubscribeGyro: (() => void) | undefined
   #unsubscribePage: (() => void) | undefined
   #unsubscribeScroll: (() => void) | undefined
+  #scrollMode: 'explicit' | 'fallback' | undefined
   /** With a `document` or selector hover target: the pointer is inside that target. */
   #hoverInside = false
   /** Where the pointer is over this image (0..1), for depth-of-field focus; null when not over it. */
@@ -487,6 +491,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 
   /** Start over with the current options (a new model or depth map). */
   #restart(): void {
+    this.#lifecycle += 1
     this.#estimateToken += 1
     this.#estimatedKey = undefined
     this.#failedModel = undefined
@@ -509,7 +514,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       if (this.#visible) {
         this.#sync()
         // Pick up the scroll position at once rather than on the next scroll.
-        if (this.#unsubscribeScroll)
+        if (this.#scrollMode === 'explicit')
           this.#onScroll()
       }
       else {
@@ -529,13 +534,17 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#resizeObserver?.disconnect()
     this.#intersectionObserver?.disconnect()
     configEvents.removeEventListener('change', this.#onConfigChange)
+    const wasScroll = this.#input?.source === 'scroll'
     this.#unsubscribeGyro?.()
     this.#unsubscribeGyro = undefined
     this.#unsubscribePage?.()
     this.#unsubscribePage = undefined
     this.#unsubscribeScroll?.()
     this.#unsubscribeScroll = undefined
+    this.#scrollMode = undefined
     this.#visible = false
+    if (wasScroll)
+      this.#resetPointer()
     clearTimeout(this.#releaseTimer)
     this.#stopLoop()
     this.#releaseView()
@@ -584,6 +593,12 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
         break
       case 'disabled':
         this.#sync()
+        break
+      case 'layer':
+        if (this.#view && 'gpu' in this.#view)
+          this.#requestRedraw()
+        else if (old !== value)
+          this.#restart()
         break
       case 'defocus':
         if (value !== null)
@@ -638,7 +653,11 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   }
 
   get #active(): boolean {
-    return this.isConnected && !this.disabled && hasWebGpu()
+    return this.isConnected && !this.disabled
+  }
+
+  get #canUseWebGL(): boolean {
+    return window.isSecureContext && !!this.srcDepth && this.layer === 'image'
   }
 
   get #modelOption(): DepthModelOption {
@@ -697,7 +716,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       target: this.getAttribute('trigger-target'),
       hover: this.getAttribute('trigger-hover-target'),
       scroll: this.getAttribute('trigger-scroll-target'),
-    }, prefersGyro())
+    }, prefersTouchInput())
   }
 
   /** The element a target names: this image for `self`, the matching element for a selector. */
@@ -736,19 +755,20 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #sync(): void {
     if (!this.isConnected)
       return
-    if (!hasWebGpu()) {
-      warnWebGpuUnavailable()
-      this.#setState('unsupported', new Error('WebGPU is not available.'))
-      return
-    }
     if (this.disabled) {
       this.#stopLoop()
       this.#releaseView()
-      this.#pointer[0] = this.#pointer[1] = this.#target[0] = this.#target[1] = 0
-      this.#input = undefined
-      this.#engaged = false
-      this.#writePointerVars()
+      this.#resetPointer()
       this.#setState('static')
+      return
+    }
+    if (this.#view && 'webgl' in this.#view && !this.#canUseWebGL) {
+      this.#stopLoop()
+      this.#releaseView()
+    }
+    if (!hasWebGpu() && !this.#canUseWebGL) {
+      warnWebGpuUnavailable()
+      this.#setState('unsupported', new Error('WebGPU is not available.'))
       return
     }
     if (!this.#visible || (!this.srcDepth && this.#failedModel === this.#modelName))
@@ -766,58 +786,92 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     // An image that failed stays plain until its source changes or `refresh()`.
     if (this.state === 'error')
       return
-    this.#starting ??= this.#start().finally(() => {
-      this.#starting = undefined
-    })
+    const lifecycle = this.#lifecycle
+    if (this.#starting !== lifecycle) {
+      this.#starting = lifecycle
+      void this.#start(lifecycle).finally(() => {
+        if (this.#starting === lifecycle)
+          this.#starting = undefined
+      })
+    }
   }
 
-  /** Create the per-element GPU state on the shared device, then estimate. */
-  async #start(): Promise<void> {
-    const lifecycle = this.#lifecycle
+  /** A pending renderer may finish after its options or visibility changed. */
+  #canStart(lifecycle: number): boolean {
+    if (lifecycle !== this.#lifecycle || !this.isConnected)
+      return false
+    if (!this.#visible || this.disabled) {
+      this.#setState('static')
+      return false
+    }
+    return true
+  }
+
+  /** Start the renderer and load depth for the current image. */
+  async #start(lifecycle: number): Promise<void> {
     const modelName = this.#modelName
     this.#setState('loading')
     // A stored depth map renders like a precompiled one: no model to load.
-    const precompiled = !!this.#depthUrl || await this.#hasStoredDepth()
-    if (lifecycle !== this.#lifecycle || !this.isConnected)
+    const precompiled = !!this.srcDepth || await this.#hasStoredDepth()
+    if (!this.#canStart(lifecycle))
       return
-    let gpu: Gpu
     try {
-      gpu = precompiled
+      if (!hasWebGpu())
+        throw new Error('WebGPU is not available.')
+      const gpu = precompiled
         ? await getRenderGpu()
         : (await getModelSession(this.#modelOption, this.#modelCache)).gpu
+      if (!this.#canStart(lifecycle))
+        return
+      const output = surface(gpu, this.#canvas, {
+        dpr: [1, 2],
+        alphaMode: 'premultiplied',
+      })
+      try {
+        this.#view = {
+          gpu,
+          output,
+          pipeline: createParallaxPipeline(gpu),
+        }
+      }
+      catch (error) {
+        output.dispose()
+        throw error
+      }
     }
     catch (error) {
-      if (lifecycle === this.#lifecycle) {
+      if (!this.#canStart(lifecycle))
+        return
+      if (!this.#canUseWebGL) {
         if (!precompiled)
           this.#failedModel = modelName
         this.#setState('unsupported', error)
+        return
       }
-      return
-    }
-    if (lifecycle !== this.#lifecycle || !this.isConnected)
-      return
-    if (!this.#visible || this.disabled) {
-      this.#setState('static')
-      return
-    }
-    try {
-      this.#view = {
-        gpu,
-        output: surface(gpu, this.#canvas, {
-          dpr: [1, 2],
-          alphaMode: 'premultiplied',
-        }),
-        pipeline: createParallaxPipeline(gpu),
+      try {
+        const { createWebGLRenderer } = await import('./webgl')
+        if (!this.#canStart(lifecycle))
+          return
+        // A canvas that acquired a WebGPU context cannot switch to WebGL.
+        const canvas = this.#freshCanvas()
+        const webgl = createWebGLRenderer(canvas)
+        this.#view = { webgl }
+        canvas.addEventListener('webglcontextlost', () => {
+          if (this.#canvas !== canvas)
+            return
+          this.#stopLoop()
+          this.#releaseView()
+          this.#setState('unsupported', new Error('WebGL context lost.'))
+        }, { once: true })
       }
-    }
-    catch (error) {
-      warnWebGpuUnavailable(error)
-      this.#releaseView()
-      this.#setState('unsupported', error)
-      return
+      catch (error) {
+        if (this.#canStart(lifecycle))
+          this.#setState('unsupported', error)
+        return
+      }
     }
     this.#measure()
-    await this.#estimate()
+    void this.#estimate()
   }
 
   async #estimate(): Promise<void> {
@@ -837,7 +891,15 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#setState('static')
       return
     }
-    const depthUrl = this.#depthUrl
+    let depthUrl: string | undefined
+    try {
+      depthUrl = this.#depthUrl
+    }
+    catch (error) {
+      this.#hasDepth = false
+      this.#setState('error', error)
+      return
+    }
     const modelName = this.#modelName
     const resolution = this.resolution
     const key = depthUrl
@@ -889,7 +951,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       if (stale())
         return
       // A view made for a precompiled map may live on a device the model cannot write to.
-      if (session.gpu !== view.gpu) {
+      if (!('gpu' in view) || session.gpu !== view.gpu) {
         this.#estimatedKey = undefined
         this.#releaseView()
         this.#sync()
@@ -913,7 +975,8 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       const start = performance.now()
       const result = await work()
       // Include the GPU work, not just submitting it.
-      await view.gpu.device.gpu.queue.onSubmittedWorkDone().catch(() => {})
+      if ('gpu' in view)
+        await view.gpu.device.gpu.queue.onSubmittedWorkDone().catch(() => {})
       made = { source, time: performance.now() - start }
       return result
     }
@@ -1029,6 +1092,11 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#estimatedKey = undefined
     if (!view)
       return
+    if ('webgl' in view) {
+      this.#freshCanvas()
+      view.webgl.dispose()
+      return
+    }
     try {
       view.pipeline.dispose()
     }
@@ -1037,6 +1105,13 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       view.output.dispose()
     }
     catch {}
+  }
+
+  #freshCanvas(): HTMLCanvasElement {
+    const canvas = this.#canvas.cloneNode(false) as HTMLCanvasElement
+    this.#canvas.replaceWith(canvas)
+    this.#canvas = canvas
+    return canvas
   }
 
   #measure(): void {
@@ -1048,14 +1123,19 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     const height = this.offsetHeight
     this.#box = [width, height]
     if (width > 0 && height > 0) {
-      // Size the surface in device pixels, the way its own auto-resize does. Given CSS
-      // pixels, the next frame is drawn for that size, then auto-resize grows the canvas
-      // under it: above 1x the picture stays in the top-left corner until the next redraw.
-      const dpr = view.output.dpr
-      view.output.resize([
-        Math.round(this.#canvas.clientWidth * dpr),
-        Math.round(this.#canvas.clientHeight * dpr),
-      ])
+      if ('webgl' in view) {
+        view.webgl.resize([width, height])
+      }
+      else {
+        // Size the surface in device pixels, the way its own auto-resize does. Given CSS
+        // pixels, the next frame is drawn for that size, then auto-resize grows the canvas
+        // under it: above 1x the picture stays in the top-left corner until the next redraw.
+        const dpr = view.output.dpr
+        view.output.resize([
+          Math.round(this.#canvas.clientWidth * dpr),
+          Math.round(this.#canvas.clientHeight * dpr),
+        ])
+      }
     }
     this.#readLayout()
     this.#requestRedraw()
@@ -1071,19 +1151,26 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#position = parseObjectPosition(style.objectPosition)
   }
 
-  #draw(view: GpuView, dt = 1 / 60): void {
+  #draw(view: RenderView, dt = 1 / 60): void {
     this.#stats.frames += 1
-    view.pipeline.draw(view.gpu, view.output, {
+    const params = {
       pointer: this.#pointer,
       strength: this.strength,
       focus: this.focusDepth,
       depthView: this.view === 'depth',
+      fit: fitTransform(this.#fit, this.#box, [this.#img.naturalWidth, this.#img.naturalHeight], this.#position),
+    }
+    if ('webgl' in view) {
+      view.webgl.draw(params)
+      return
+    }
+    view.pipeline.draw(view.gpu, view.output, {
+      ...params,
       blur: this.focusBlur * this.#blur,
       // Over the image, focus on what is under the pointer itself, whatever the multiplier.
       focusPoint: this.#focusUv ?? [this.#pointer[0] * 0.5 + 0.5, this.#pointer[1] * 0.5 + 0.5],
       follow: this.#follow,
       dt,
-      fit: fitTransform(this.#fit, this.#box, [this.#img.naturalWidth, this.#img.naturalHeight], this.#position),
       layer: LAYER_INDEX[this.layer],
       cutoff: this.cutoff,
     })
@@ -1141,14 +1228,15 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     const blurGoal = this.focusBlurOn === 'always' || (steering && this.#focusUv)
       ? 1
       : 0
-    if (Math.abs(followGoal - this.#follow) > 1e-3) {
+    const supportsFocus = 'gpu' in view
+    if (supportsFocus && Math.abs(followGoal - this.#follow) > 1e-3) {
       this.#follow += (followGoal - this.#follow) * easeFactor(dt, 250)
       moving = true
     }
     else {
       this.#follow = followGoal
     }
-    if (Math.abs(blurGoal - this.#blur) > 1e-3) {
+    if (supportsFocus && Math.abs(blurGoal - this.#blur) > 1e-3) {
       this.#blur += (blurGoal - this.#blur) * easeFactor(dt, 250)
       moving = true
     }
@@ -1165,7 +1253,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
         this.#pointer[axis] = this.#target[axis]
       }
     }
-    if (moving && this.focusBlur > 0)
+    if (moving && supportsFocus && this.focusBlur > 0)
       this.#settleUntil = now + 800
     if (!moving && !this.#dirty && !swaying && now > this.#settleUntil) {
       this.#lastTick = undefined
@@ -1215,6 +1303,15 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#requestRedraw()
   }
 
+  #resetPointer(): void {
+    this.#engaged = false
+    this.#focusUv = null
+    this.#hoverInside = false
+    this.#input = undefined
+    this.#pointer[0] = this.#pointer[1] = this.#target[0] = this.#target[1] = 0
+    this.#writePointerVars()
+  }
+
   #release(): void {
     this.#engaged = false
     this.#focusUv = null
@@ -1222,7 +1319,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#input = undefined
     this.#target[0] = this.#target[1] = 0
     // With `scroll` too, a pointer that leaves hands back to the scroll position.
-    if (this.#unsubscribeScroll)
+    if (this.#scrollMode === 'explicit')
       this.#onScroll()
     this.#requestRedraw()
   }
@@ -1232,13 +1329,46 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#restart()
   }
 
+  #updateScrollInput(trigger = this.#trigger): void {
+    let nextMode: 'explicit' | 'fallback' | undefined
+    if (this.isConnected && trigger.inputs.has('scroll')) {
+      if (!trigger.scrollFallback)
+        nextMode = 'explicit'
+      else if (!hasGyroReading())
+        nextMode = 'fallback'
+    }
+    if (nextMode === this.#scrollMode)
+      return
+    this.#unsubscribeScroll?.()
+    this.#unsubscribeScroll = undefined
+    this.#scrollMode = nextMode
+    if (nextMode === 'explicit') {
+      this.#unsubscribeScroll = subscribeScroll(this.#onScroll)
+      this.#onScroll()
+    }
+    else if (nextMode === 'fallback') {
+      const stopScroll = subscribeScroll(this.#onScroll)
+      const stopMotion = subscribeReducedMotion((reduced) => {
+        if (reduced && this.#input?.source === 'scroll')
+          this.#release()
+      })
+      this.#unsubscribeScroll = () => {
+        stopScroll()
+        stopMotion()
+      }
+    }
+  }
+
   /** Subscribe to the shared gyro / page-pointer / scroll sources the trigger needs. */
   #updateInputs(): void {
-    const { inputs, hoverTarget } = this.#trigger
+    const trigger = this.#trigger
+    const { inputs, hoverTarget } = trigger
     const wantGyro = this.isConnected && inputs.has('gyro') && gyroAvailable()
     if (wantGyro && !this.#unsubscribeGyro) {
       this.#unsubscribeGyro = subscribeGyro((x, y) => {
-        if (this.#visible)
+        // The first reading takes over from the scroll fallback.
+        this.#updateScrollInput()
+        if (this.#visible && !this.disabled)
           this.#steer(x, y, 'gyro')
       })
     }
@@ -1257,21 +1387,15 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#unsubscribePage = undefined
     }
 
-    const wantScroll = this.isConnected && inputs.has('scroll')
-    if (wantScroll && !this.#unsubscribeScroll) {
-      this.#unsubscribeScroll = subscribeScroll(this.#onScroll)
-      this.#onScroll()
-    }
-    else if (!wantScroll && this.#unsubscribeScroll) {
-      this.#unsubscribeScroll()
-      this.#unsubscribeScroll = undefined
-    }
+    this.#updateScrollInput(trigger)
   }
 
   // -1..1 from just past one edge of the viewport to just past the other, for this image
   // or the target element; for `document`, how far the page has scrolled.
   #onScroll = (): void => {
-    if (!this.#visible)
+    if (!this.#visible || this.disabled)
+      return
+    if (this.#scrollMode === 'fallback' && (this.state !== 'ready' || prefersReducedMotion()))
       return
     const target = this.#trigger.scrollTarget
     if (target === 'document') {
@@ -1395,11 +1519,18 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 }
 
 /** Hand a shared depth result to this element's pipeline. */
-function applyDepth(view: GpuView, result: CachedDepth): void {
-  if (result.kind === 'model')
+function applyDepth(view: RenderView, result: CachedDepth): void {
+  if ('webgl' in view) {
+    if (result.kind !== 'precompiled')
+      throw new Error('WebGL requires a precompiled depth map.')
+    view.webgl.setDepth(result.frame)
+  }
+  else if (result.kind === 'model') {
     view.pipeline.update(result.depth, result.model, result.frame)
-  else
+  }
+  else {
     view.pipeline.setNearness(result.frame)
+  }
 }
 
 function parseCache<T extends string>(value: string | null, allowed: readonly T[]): T | null {

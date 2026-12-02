@@ -24,8 +24,9 @@ Powered by [vgpu](https://vgpu.sh) by Vercel.
 
 ## Requirements
 
-- **HTTPS**: WebGPU (and motion events) only exist in secure contexts. Serve over `https://`, or `localhost` in development; otherwise images stay plain.
-- **Gyro permission**: iOS Safari asks before sharing device motion, and only from a user gesture. A tap on an image asks automatically; to ask yourself, use `getGyroPermission()` and `requestGyroPermission()` from a click handler.
+- **HTTPS**: Serve the page over `https://` (or `localhost` in development) for device tilt and WebGPU.
+- **WebGL fallback**: Depth estimation needs WebGPU. For devices without a WebGPU adapter, supply a precompiled map with `src-depth` and the default image layer will render with WebGL. Depth of field and separate foreground/background layers require WebGPU.
+- **Gyro permission**: iOS Safari asks before sharing device motion, and only from a user gesture. A tap on an image asks automatically; to ask yourself, use `getGyroPermission()` and `requestGyroPermission()` from a click handler. With `trigger="auto"`, touch devices fall back to scroll position until tilt readings arrive (respecting reduced motion).
 
 ## Development
 

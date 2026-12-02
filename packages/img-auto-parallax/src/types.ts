@@ -14,7 +14,7 @@ export type { DepthMapCache, ModelCache } from './storage'
  * - `static`      plain image: disabled, or out of view (GPU resources released)
  * - `loading`     estimating depth for the current image (or loading the model)
  * - `ready`       parallax active
- * - `unsupported` no WebGPU, or the model failed to load: plain image
+ * - `unsupported` no suitable renderer, or the model failed to load: plain image
  * - `error`       this image could not be used (e.g. cross-origin without CORS): plain image
  */
 export type ParallaxState = 'static' | 'loading' | 'ready' | 'unsupported' | 'error'
@@ -25,7 +25,8 @@ export type ParallaxState = 'static' | 'loading' | 'ready' | 'unsupported' | 'er
  * - `gyro`: device tilt
  * - `scroll`: scrolling (where this image sits in the viewport by default; see `triggerTarget`)
  * - `manual`: only `setPointer()`
- * - `auto` (default): gyro on touch devices, hover elsewhere
+ * - `auto` (default): hover on devices with a hovering pointer. Touch devices
+ *   follow scroll position until the first usable gyro reading, unless reduced motion is requested.
  *
  * Combine them with spaces, e.g. `trigger="hover gyro scroll"`.
  *

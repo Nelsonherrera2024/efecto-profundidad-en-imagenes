@@ -1,6 +1,6 @@
 # img-auto-parallax
 
-> An `<img>` drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device. It estimates depth on the GPU (WebGPU) and moves the photo as you hover or tilt your phone. The depth models (Depth Anything V2, FastDepth) ship inside the package and run in the browser; or precompile depth maps at build time and load no model at all. Without WebGPU it is simply the image.
+> An `<img>` drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device. It estimates depth on the GPU (WebGPU) and moves the photo as you hover or tilt your phone. The depth models (Depth Anything V2, FastDepth) ship inside the package and run in the browser; or precompile depth maps at build time and load no model at all. The default image layer can render a precompiled map with WebGL on devices without a WebGPU adapter.
 
 - Docs and playground: https://img-auto-parallax.vercel.app
 - Source: https://github.com/antfu/img-auto-parallax
@@ -70,7 +70,8 @@ In Vue, mark the tag as a custom element (`compilerOptions.isCustomElement: tag 
 
 ## Requirements
 
-- HTTPS: WebGPU and motion events only exist in secure contexts. Serve over `https://` (or `localhost` in development). On plain `http://`, or without WebGPU, every image stays a plain `<img>`.
+- HTTPS: Serve over `https://` (or `localhost` in development) for motion events and WebGPU. Use `src-depth` for a precompiled photo that can also render with WebGL when a WebGPU adapter is unavailable.
+- Touch fallback: On touch screens, `trigger="auto"` follows scroll position until the first valid tilt reading, unless reduced motion is enabled.
 - Gyro permission: iOS Safari asks before sharing device motion, and only from a user gesture. A tap on an image asks automatically. To ask yourself, call `requestGyroPermission()` from a click handler:
 
 ```ts
@@ -102,7 +103,7 @@ Every `<img>` attribute is forwarded to the inner image (`src`, `srcset`, `sizes
 | `focus-blur` | `0` | Depth of field (0–1): how strongly depths away from the focus blur. Focus pulls to whatever is under the pointer (or tilt, or sway), and falls back to `focus-depth` at rest. |
 | `focus-blur-on` | `always` | When the blur shows: `always`, or `hover`: only while a pointer is over the image, sharp otherwise (gyro, sway and `setPointer()` keep it sharp). |
 | `defocus`, `refocus` | — | Deprecated, still understood with a console warning: `defocus` is `focus-blur`, `refocus` is `focus-blur-on="hover"`. |
-| `trigger` | `auto` | `hover` (the pointer), `gyro` (device tilt), `scroll` (scrolling), `manual` (only `setPointer()`), or `auto`: gyro on touch, hover elsewhere. Combine with spaces, e.g. `hover gyro scroll`. Deprecated but still understood, with a console warning: `self-hover` (now `hover`), `page-hover` (`hover` with `trigger-hover-target="document"`) and `both` (`hover gyro`). |
+| `trigger` | `auto` | `hover` (the pointer), `gyro` (device tilt), `scroll` (scrolling), `manual` (only `setPointer()`), or `auto`: tilt on touch screens (falling back to scroll until tilt readings arrive, unless reduced motion is enabled), hover elsewhere. Combine with spaces, e.g. `hover gyro scroll`. Deprecated but still understood, with a console warning: `self-hover` (now `hover`), `page-hover` (`hover` with `trigger-hover-target="document"`) and `both` (`hover gyro`). |
 | `trigger-target` | `self` | What `hover` and `scroll` follow. `self`: the pointer over this image, and where it sits in the viewport. `document`: the pointer anywhere on the page, measured from this image so every image leans toward it, and how far the page has scrolled (top to bottom). A CSS selector such as `#hero`: the pointer over that element, across its box, and where that element sits in the viewport (say, the section a sticky image is pinned in). A selector is looked up in the element's own root (document or shadow root) first. |
 | `trigger-hover-target` | — | What `hover` follows, overriding `trigger-target`. |
 | `trigger-scroll-target` | — | What `scroll` follows, overriding `trigger-target`. |

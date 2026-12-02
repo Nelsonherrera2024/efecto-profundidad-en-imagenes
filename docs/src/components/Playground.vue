@@ -3,10 +3,10 @@ import type { ImgAutoParallaxElement, ParallaxState } from 'img-auto-parallax'
 import type { Code } from '../code'
 import { FileInput, FileInputDropzone, FileInputTrigger } from '@ui-sdk/vue/file-input'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/vue/tabs'
-import { hasWebGpu, MODEL_PRESETS } from 'img-auto-parallax'
+import { MODEL_PRESETS } from 'img-auto-parallax'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { code } from '../code'
-import { activeDownload, changedAttributes, clearDownloads, depthFor, parallaxProps, resetSettings, settings } from '../composables/settings'
+import { activeDownload, changedAttributes, clearDownloads, depthFor, parallaxProps, resetSettings, settings, usesTouchInput } from '../composables/settings'
 import { photos } from '../gallery'
 import CodeBlock from './CodeBlock.vue'
 import ChoiceControl from './controls/ChoiceControl.vue'
@@ -59,8 +59,12 @@ function onFiles(next: File[]): void {
 
 const subject = ref<ImgAutoParallaxElement>()
 const state = ref<ParallaxState>('static')
+const touchInput = ref(false)
 let observer: MutationObserver | undefined
 onMounted(() => {
+  touchInput.value = usesTouchInput()
+  if (touchInput.value)
+    settings.precompiled = true
   const element = subject.value
   if (!element)
     return
@@ -149,13 +153,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => clearInterval(statsTimer))
 
-/** Known once mounted: the prerendered page cannot tell, so it starts out hopeful. */
-const webGpu = ref(true)
-onMounted(() => (webGpu.value = hasWebGpu()))
-
 const statusLabel = computed(() => {
-  if (!webGpu.value)
-    return 'no webgpu · plain <img>'
   const precompiled = usingPrecompiled.value
   switch (state.value) {
     case 'ready': return precompiled ? 'precompiled depth · on your gpu' : 'running on your gpu'
@@ -192,6 +190,8 @@ const steerHint = computed(() => {
     return 'scroll the page to steer'
   if (words.length && !words.includes('hover'))
     return 'tilt your device'
+  if (!words.length && touchInput.value)
+    return 'tilt your phone, or scroll if tilt is unavailable'
   return settings.triggerTarget === 'document'
     ? 'move anywhere on the page'
     : 'hover the image'
@@ -227,7 +227,7 @@ const DESCRIPTIONS = {
   depthView: 'view="depth": show the estimated depth (near is bright) instead of the photo.',
   strength: 'How far the nearest and farthest parts move, as a fraction of the image height.',
   smoothing: 'How long the image takes to catch up with the input. 0 follows it immediately.',
-  trigger: 'What steers the image: press several to combine them, none for auto (gyro on touch devices, hover elsewhere).',
+  trigger: 'What steers the image: press several to combine them, none for auto (tilt or scroll on touch devices, hover elsewhere).',
   triggerTarget: 'What hover and scroll follow: this image, or the whole page. Also takes a selector, e.g. #hero.',
   idle: 'What the image does while nobody interacts.',
   multiplierX: 'Scale horizontal motion: negative reverses it, 0 keeps it still.',
