@@ -89,7 +89,9 @@ const downloadPercent = computed(() => {
 const modelOptions = (Object.keys(MODEL_PRESETS) as (keyof typeof MODEL_PRESETS)[]).map(name => ({
   value: name,
   label: name,
-  title: `${MODEL_PRESETS[name].label} · ${Math.round((MODEL_PRESETS[name].bytes ?? 0) / 1e6)} MB`,
+  description: `${MODEL_PRESETS[name].label} · ${Math.round((MODEL_PRESETS[name].bytes ?? 0) / 1e6)} MB · ${typeof MODEL_PRESETS[name].url === 'string'
+    ? 'downloaded on demand'
+    : 'bundled'}`,
 }))
 /** Uploads have no precompiled map, so they still use the model. */
 const usingPrecompiled = computed(() => settings.precompiled && !!depthFor(current.value.src))
@@ -111,30 +113,49 @@ const statusLabel = computed(() => {
   }
 })
 
-const modelNote = computed(() => {
-  const spec = MODEL_PRESETS[settings.model]
-  const size = `${Math.round((spec.bytes ?? 0) / 1e6)} MB`
-  return `${spec.label} · ${size} · ${typeof spec.url === 'string'
-    ? 'on demand'
-    : 'bundled'}`
-})
-// Short labels so the segments fit; the full value is in the tooltip. `manual` needs your own code, so it is left out.
+/** Shown on the model and resolution hints while the precompiled map stands in for them. */
+const PRECOMPILED_NOTE = ' Not used now: the precompiled map was made with depth-anything at 518.'
+// Short labels so the segments fit; the full value is in the hint. `manual` needs your own code, so it is left out.
 const triggerOptions = ([
-  ['auto', 'auto', 'gyro on touch devices, self-hover elsewhere'],
-  ['self-hover', 'self', 'self-hover: the pointer over each image'],
-  ['page-hover', 'page', 'page-hover: the pointer anywhere on the page'],
-  ['gyro', 'gyro', 'device tilt'],
-  ['both', 'both', 'self-hover and gyro'],
-  ['scroll', 'scroll', 'where the image sits in the viewport'],
-] as const).map(([value, label, title]) => ({ value, label, title }))
+  ['auto', 'auto', 'auto: gyro on touch devices, self-hover elsewhere'],
+  ['self-hover', 'self', 'self-hover: the pointer over the image'],
+  ['page-hover', 'page', 'page-hover: the pointer anywhere on the page, relative to the image'],
+  ['gyro', 'gyro', 'gyro: device tilt (asks for permission on iOS)'],
+  ['both', 'both', 'both: self-hover and gyro'],
+  ['scroll', 'scroll', 'scroll: where the image sits in the viewport'],
+] as const).map(([value, label, description]) => ({ value, label, description }))
 const idleOptions = [
-  { value: 'none' as const, label: 'none' },
-  { value: 'sway' as const, label: 'sway' },
+  { value: 'none' as const, label: 'none', description: 'Rest at the centre while nobody interacts.' },
+  { value: 'sway' as const, label: 'sway', description: 'Drift gently on its own while nobody interacts.' },
 ]
+const RESOLUTION_NOTES: Record<number, string> = {
+  266: 'Fastest, with the softest depth edges.',
+  392: 'Faster, a little softer.',
+  518: 'The default: the size the model was trained at.',
+  770: 'Sharpest depth edges, and the slowest.',
+}
 const resolutionOptions = [266, 392, 518, 770].map(value => ({
   value,
   label: String(value),
+  description: RESOLUTION_NOTES[value],
 }))
+/** What each control does, shown on hover or focus of its name. */
+const DESCRIPTIONS = {
+  precompiled: 'Load a depth map made at build time (src-depth) instead of running a model in your browser.',
+  model: 'The depth network that runs on your GPU. Bigger is more accurate, smaller loads faster.',
+  resolution: 'Long side of the image the model sees, in px. Higher is sharper and slower.',
+  depthView: 'view="depth": show the estimated depth (near is bright) instead of the photo.',
+  strength: 'How far the nearest and farthest parts move, as a fraction of the image height.',
+  smoothing: 'How long the image takes to catch up with the input. 0 follows it immediately.',
+  trigger: 'What steers the image.',
+  idle: 'What the image does while nobody interacts.',
+  multiplierX: 'Scale horizontal motion: negative reverses it, 0 keeps it still.',
+  multiplierY: 'Scale vertical motion: negative reverses it, 0 keeps it still.',
+  focusDepth: 'Which depth stays still: 0 is the background, 1 the foreground.',
+  defocus: 'Depth of field: blur what is nearer or farther than the focus, which follows the pointer.',
+  refocus: 'With defocus, bring the whole image back into focus unless the pointer is over it.',
+  disabled: 'Behave exactly like a plain <img>: no model, no GPU work.',
+} as const
 const plain = { maximumFractionDigits: 3 }
 
 // ---- snippets -------------------------------------------------------------------------
@@ -326,31 +347,28 @@ function columnBorders(index: number): string[] {
 
       <div class="p-3.5 gap-4 grid content-start">
         <template v-if="column.id === 'model'">
-          <SwitchControl v-model="settings.precompiled" label="use precompiled depth map" hint="src-depth, made at build time" />
+          <SwitchControl v-model="settings.precompiled" label="use precompiled depth map" :description="DESCRIPTIONS.precompiled" />
           <div class="gap-4 grid transition-opacity" :class="usingPrecompiled ? 'opacity-40' : ''">
-            <ChoiceControl v-model="settings.model" label="model" :options="modelOptions" />
-            <p class="muted text-[10.5px] font-mono m-0 -mt-2">
-              {{ usingPrecompiled ? 'not used: the map was made with depth-anything at 518' : modelNote }}
-            </p>
-            <ChoiceControl v-model="settings.resolution" label="resolution" :options="resolutionOptions" />
+            <ChoiceControl v-model="settings.model" label="model" :description="DESCRIPTIONS.model + (usingPrecompiled ? PRECOMPILED_NOTE : '')" :options="modelOptions" />
+            <ChoiceControl v-model="settings.resolution" label="resolution" :description="DESCRIPTIONS.resolution + (usingPrecompiled ? PRECOMPILED_NOTE : '')" :options="resolutionOptions" />
           </div>
-          <SwitchControl v-model="settings.depthView" label="show depth map" hint="view=&quot;depth&quot;" />
+          <SwitchControl v-model="settings.depthView" label="show depth map" :description="DESCRIPTIONS.depthView" />
         </template>
 
         <template v-else-if="column.id === 'motion'">
-          <RangeControl v-model="settings.strength" label="strength" :min="0" :max="0.15" :step="0.005" :format="plain" />
-          <RangeControl v-model="settings.smoothing" label="smoothing" :min="0" :max="800" :step="10" :format="{ style: 'unit', unit: 'millisecond', unitDisplay: 'narrow' }" />
-          <ChoiceControl v-model="settings.trigger" label="trigger" :options="triggerOptions" />
-          <ChoiceControl v-model="settings.idle" label="idle" :options="idleOptions" />
-          <RangeControl v-model="settings.multiplierX" label="multiplier x" :min="-2" :max="2" :step="0.25" :format="plain" />
-          <RangeControl v-model="settings.multiplierY" label="multiplier y" :min="-2" :max="2" :step="0.25" :format="plain" />
+          <RangeControl v-model="settings.strength" label="strength" :description="DESCRIPTIONS.strength" :min="0" :max="0.15" :step="0.005" :format="plain" />
+          <RangeControl v-model="settings.smoothing" label="smoothing" :description="DESCRIPTIONS.smoothing" :min="0" :max="800" :step="10" :format="{ style: 'unit', unit: 'millisecond', unitDisplay: 'narrow' }" />
+          <ChoiceControl v-model="settings.trigger" label="trigger" :description="DESCRIPTIONS.trigger" :options="triggerOptions" />
+          <ChoiceControl v-model="settings.idle" label="idle" :description="DESCRIPTIONS.idle" :options="idleOptions" />
+          <RangeControl v-model="settings.multiplierX" label="multiplier x" :description="DESCRIPTIONS.multiplierX" :min="-2" :max="2" :step="0.25" :format="plain" />
+          <RangeControl v-model="settings.multiplierY" label="multiplier y" :description="DESCRIPTIONS.multiplierY" :min="-2" :max="2" :step="0.25" :format="plain" />
         </template>
 
         <template v-else-if="column.id === 'look'">
-          <RangeControl v-model="settings.focusDepth" label="focus-depth" :min="0" :max="1" :step="0.01" :format="plain" />
-          <RangeControl v-model="settings.defocus" label="defocus" :min="0" :max="1" :step="0.05" :format="(v: number) => v ? v.toFixed(2) : 'off'" />
-          <SwitchControl v-model="settings.refocus" label="refocus" hint="sharp when the pointer is away" />
-          <SwitchControl v-model="settings.disabled" label="disabled" hint="a plain <img>" />
+          <RangeControl v-model="settings.focusDepth" label="focus-depth" :description="DESCRIPTIONS.focusDepth" :min="0" :max="1" :step="0.01" :format="plain" />
+          <RangeControl v-model="settings.defocus" label="defocus" :description="DESCRIPTIONS.defocus" :min="0" :max="1" :step="0.05" :format="(v: number) => v ? v.toFixed(2) : 'off'" />
+          <SwitchControl v-model="settings.refocus" label="refocus" :description="DESCRIPTIONS.refocus" />
+          <SwitchControl v-model="settings.disabled" label="disabled" :description="DESCRIPTIONS.disabled" />
           <button type="button" class="button text-[11px] font-mono px-2.5 h-7 w-fit" @click="resetSettings">
             <span class="i-ph-arrow-counter-clockwise" /> reset
           </button>

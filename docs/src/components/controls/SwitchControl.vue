@@ -1,18 +1,37 @@
 <script setup lang="ts">
 import { Switch, SwitchThumb } from '@ui-sdk/vue/switch'
+import { useHint } from './hint'
 
-defineProps<{ label: string, hint?: string }>()
+defineProps<{
+  label: string
+  /** A short note under the label, always visible. */
+  hint?: string
+  /** Shown on hover or focus of the label. */
+  description?: string
+}>()
 const checked = defineModel<boolean>({ required: true })
+const tip = useHint()
 </script>
 
 <template>
-  <label class="flex gap-3 cursor-pointer items-center justify-between">
-    <span class="flex flex-col">
-      <span class="text-[12.5px] font-mono">{{ label }}</span>
+  <!-- Without a description the whole row is a label; with one, the name is a button (interest invokers need one) that also toggles. -->
+  <component :is="description ? 'div' : 'label'" class="flex gap-3 cursor-pointer items-center justify-between">
+    <span class="flex flex-col items-start">
+      <button
+        v-if="description"
+        type="button"
+        class="hint-trigger text-[12.5px] font-mono"
+        v-bind="tip.trigger('label', description)"
+        @click="checked = !checked"
+      >
+        {{ label }}
+      </button>
+      <span v-else class="text-[12.5px] font-mono">{{ label }}</span>
       <span v-if="hint" class="text-xs muted">{{ hint }}</span>
     </span>
-    <Switch v-model:checked="checked">
+    <Switch v-model:checked="checked" :aria-label="description ? label : undefined">
       <SwitchThumb />
     </Switch>
-  </label>
+    <span v-if="description && tip.native()" :id="tip.id('label')" popover="hint" class="hint">{{ description }}</span>
+  </component>
 </template>
