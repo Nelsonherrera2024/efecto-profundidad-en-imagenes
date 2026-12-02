@@ -12,6 +12,7 @@ import CodeBlock from './CodeBlock.vue'
 import ChoiceControl from './controls/ChoiceControl.vue'
 import RangeControl from './controls/RangeControl.vue'
 import SwitchControl from './controls/SwitchControl.vue'
+import ToggleControl from './controls/ToggleControl.vue'
 
 interface PlaygroundImage {
   src: string
@@ -167,15 +168,34 @@ const statusLabel = computed(() => {
 
 /** Shown on the model and resolution hints while the precompiled map stands in for them. */
 const PRECOMPILED_NOTE = ' Not used now: the precompiled map was made with depth-anything at 518.'
-// Short labels so the segments fit; the full value is in the hint. `manual` needs your own code, so it is left out.
-const triggerOptions = ([
-  ['auto', 'auto', 'auto: gyro on touch devices, self-hover elsewhere'],
-  ['self-hover', 'self', 'self-hover: the pointer over the image'],
-  ['page-hover', 'page', 'page-hover: the pointer anywhere on the page, relative to the image'],
-  ['gyro', 'gyro', 'gyro: device tilt (asks for permission on iOS)'],
-  ['both', 'both', 'both: self-hover and gyro'],
-  ['scroll', 'scroll', 'scroll: where the image sits in the viewport'],
-] as const).map(([value, label, description]) => ({ value, label, description }))
+// `manual` needs your own code, so it is left out; none pressed is `auto`.
+const TRIGGER_WORDS = ['hover', 'gyro', 'scroll'] as const
+type TriggerWord = (typeof TRIGGER_WORDS)[number]
+const triggerOptions = [
+  { value: 'hover' as const, label: 'hover', description: 'The pointer: over the image, or anywhere on the page with target document.' },
+  { value: 'gyro' as const, label: 'gyro', description: 'Device tilt (asks for permission on iOS).' },
+  { value: 'scroll' as const, label: 'scroll', description: 'Scrolling: where the image sits in the viewport, or how far the page has scrolled with target document.' },
+]
+/** The pressed trigger words, in a fixed order; none is `auto`. */
+const triggerWords = computed<TriggerWord[]>({
+  get: () => TRIGGER_WORDS.filter(word => settings.trigger.split(/\s+/).includes(word)),
+  set: words => (settings.trigger = TRIGGER_WORDS.filter(word => words.includes(word)).join(' ') || 'auto'),
+})
+const targetOptions = [
+  { value: 'self' as const, label: 'self', description: 'This image: the pointer over it, and where it sits in the viewport.' },
+  { value: 'document' as const, label: 'document', description: 'The page: the pointer anywhere (every image leans toward it), and how far the page has scrolled.' },
+]
+/** What to do to see it move, under the result. */
+const steerHint = computed(() => {
+  const words = triggerWords.value
+  if (words.includes('scroll'))
+    return 'scroll the page to steer'
+  if (words.length && !words.includes('hover'))
+    return 'tilt your device'
+  return settings.triggerTarget === 'document'
+    ? 'move anywhere on the page'
+    : 'hover the image'
+})
 const idleOptions = [
   { value: 'none' as const, label: 'none', description: 'Rest at the centre while nobody interacts.' },
   { value: 'sway' as const, label: 'sway', description: 'Drift gently on its own while nobody interacts.' },
@@ -203,7 +223,8 @@ const DESCRIPTIONS = {
   depthView: 'view="depth": show the estimated depth (near is bright) instead of the photo.',
   strength: 'How far the nearest and farthest parts move, as a fraction of the image height.',
   smoothing: 'How long the image takes to catch up with the input. 0 follows it immediately.',
-  trigger: 'What steers the image.',
+  trigger: 'What steers the image: press several to combine them, none for auto (gyro on touch devices, hover elsewhere).',
+  triggerTarget: 'What hover and scroll follow: this image, or the whole page. Also takes a selector, e.g. #hero.',
   idle: 'What the image does while nobody interacts.',
   multiplierX: 'Scale horizontal motion: negative reverses it, 0 keeps it still.',
   multiplierY: 'Scale vertical motion: negative reverses it, 0 keeps it still.',
@@ -346,7 +367,7 @@ function columnBorders(index: number): string[] {
           </span>
         </template>
         <template v-else>
-          <span>{{ settings.trigger === 'scroll' ? 'scroll the page to steer' : settings.trigger === 'page-hover' ? 'move anywhere on the page' : 'hover the image' }}</span>
+          <span>{{ steerHint }}</span>
           <span class="ml-auto">{{ current.name }}</span>
         </template>
       </div>
@@ -418,7 +439,8 @@ function columnBorders(index: number): string[] {
         <template v-else-if="column.id === 'motion'">
           <RangeControl v-model="settings.strength" label="strength" :description="DESCRIPTIONS.strength" :min="0" :max="0.15" :step="0.005" :format="plain" />
           <RangeControl v-model="settings.smoothing" label="smoothing" :description="DESCRIPTIONS.smoothing" :min="0" :max="800" :step="10" :format="{ style: 'unit', unit: 'millisecond', unitDisplay: 'narrow' }" />
-          <ChoiceControl v-model="settings.trigger" label="trigger" :description="DESCRIPTIONS.trigger" :options="triggerOptions" />
+          <ToggleControl v-model="triggerWords" label="trigger" empty="auto" :description="DESCRIPTIONS.trigger" :options="triggerOptions" />
+          <ChoiceControl v-model="settings.triggerTarget" label="trigger-target" :description="DESCRIPTIONS.triggerTarget" :options="targetOptions" />
           <ChoiceControl v-model="settings.idle" label="idle" :description="DESCRIPTIONS.idle" :options="idleOptions" />
           <RangeControl v-model="settings.multiplierX" label="multiplier x" :description="DESCRIPTIONS.multiplierX" :min="-2" :max="2" :step="0.25" :format="plain" />
           <RangeControl v-model="settings.multiplierY" label="multiplier y" :description="DESCRIPTIONS.multiplierY" :min="-2" :max="2" :step="0.25" :format="plain" />

@@ -411,6 +411,39 @@ img-auto-parallax {
   outline-offset: -3px;
 }
 
+/* A multi-select row (ToggleControl), drawn like the segmented control. */
+.toggle-row {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.toggle-row > [data-slot='toggle'] {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 11.5px var(--mono);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
+}
+.toggle-row > [data-slot='toggle'] + [data-slot='toggle'] {
+  border-left: 1px solid var(--line-faint);
+}
+.toggle-row > [data-slot='toggle'][data-pressed] {
+  background: var(--fill-strong);
+  color: var(--strong);
+}
+.toggle-row > [data-slot='toggle']:focus-visible {
+  outline: 1px solid var(--text);
+  outline-offset: -3px;
+}
+
 [data-slot='tabs-list'] {
   position: relative;
   display: flex;

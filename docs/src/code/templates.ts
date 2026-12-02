@@ -324,6 +324,7 @@ const ATTRIBUTES = {
   'smoothing': 'number',
   'resolution': 'number',
   'trigger': 'string',
+  'trigger-target': 'string',
   'idle': 'string',
   'view': 'string',
   'multiplier': 'string',

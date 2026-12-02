@@ -10,6 +10,8 @@ export interface Settings {
   smoothing: number
   resolution: number
   trigger: ParallaxTrigger
+  /** What hover and scroll follow: this image, or the whole page. */
+  triggerTarget: 'self' | 'document'
   idle: ParallaxIdle
   /** `multiplier` per axis; 0 keeps that axis still. */
   multiplierX: number
@@ -32,6 +34,7 @@ const LIBRARY_DEFAULTS: Readonly<Settings> = {
   smoothing: DEFAULTS.smoothing,
   resolution: DEFAULTS.resolution,
   trigger: DEFAULTS.trigger,
+  triggerTarget: 'self',
   idle: DEFAULTS.idle,
   multiplierX: 1,
   multiplierY: 1,
@@ -86,6 +89,7 @@ export const parallaxProps = computed(() => ({
   smoothing: settings.smoothing,
   resolution: settings.resolution,
   trigger: settings.trigger,
+  triggerTarget: settings.triggerTarget,
   idle: settings.idle,
   // A string rather than an object, so the prerendered attribute is meaningful too.
   multiplier: `${settings.multiplierX} ${settings.multiplierY}`,
@@ -115,6 +119,7 @@ export const changedAttributes = computed(() => {
   add('smoothing', settings.smoothing, LIBRARY_DEFAULTS.smoothing)
   add('resolution', settings.resolution, LIBRARY_DEFAULTS.resolution)
   add('trigger', settings.trigger, LIBRARY_DEFAULTS.trigger)
+  add('trigger-target', settings.triggerTarget, LIBRARY_DEFAULTS.triggerTarget)
   add('idle', settings.idle, LIBRARY_DEFAULTS.idle)
   add('view', settings.depthView ? 'depth' : 'image', 'image')
   add('multiplier', settings.multiplierX === settings.multiplierY
