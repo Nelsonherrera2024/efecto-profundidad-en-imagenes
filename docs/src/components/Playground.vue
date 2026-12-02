@@ -93,8 +93,14 @@ const modelOptions = (Object.keys(MODEL_PRESETS) as (keyof typeof MODEL_PRESETS)
     ? 'downloaded on demand'
     : 'bundled'}`,
 }))
-/** Uploads have no precompiled map, so they still use the model. */
-const usingPrecompiled = computed(() => settings.precompiled && !!depthFor(current.value.src))
+/** Uploads have no precompiled map, so they always use the model. */
+const precompiledAvailable = computed(() => !!depthFor(current.value.src))
+const usingPrecompiled = computed(() => settings.precompiled && precompiledAvailable.value)
+/** The switch reads off (and is locked) for uploads, keeping the choice for the bundled photos. */
+const precompiledSwitch = computed({
+  get: () => usingPrecompiled.value,
+  set: (value: boolean) => (settings.precompiled = value),
+})
 
 /** Known once mounted: the prerendered page cannot tell, so it starts out hopeful. */
 const webGpu = ref(true)
@@ -347,7 +353,7 @@ function columnBorders(index: number): string[] {
 
       <div class="p-3.5 gap-4 grid content-start">
         <template v-if="column.id === 'model'">
-          <SwitchControl v-model="settings.precompiled" label="use precompiled depth map" :description="DESCRIPTIONS.precompiled" />
+          <SwitchControl v-model="precompiledSwitch" label="use precompiled depth map" :description="precompiledAvailable ? DESCRIPTIONS.precompiled : 'Uploads have no precompiled depth map, so the model runs in your browser.'" :disabled="!precompiledAvailable" />
           <div class="gap-4 grid transition-opacity" :class="usingPrecompiled ? 'opacity-40' : ''">
             <ChoiceControl v-model="settings.model" label="model" :description="DESCRIPTIONS.model + (usingPrecompiled ? PRECOMPILED_NOTE : '')" :options="modelOptions" />
             <ChoiceControl v-model="settings.resolution" label="resolution" :description="DESCRIPTIONS.resolution + (usingPrecompiled ? PRECOMPILED_NOTE : '')" :options="resolutionOptions" />
