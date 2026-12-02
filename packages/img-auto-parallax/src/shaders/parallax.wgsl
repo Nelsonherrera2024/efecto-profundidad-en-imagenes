@@ -54,12 +54,12 @@ fn nearness_nearest(uv: vec2f) -> f32 {
   return textureLoad(nearness, c, 0).r;
 }
 
-fn colour_sample(uv: vec2f) -> vec3f {
-  return textureSampleLevel(colour, bilinear, uv, 0.0).rgb;
+fn colour_sample(uv: vec2f) -> vec4f {
+  return textureSampleLevel(colour, bilinear, uv, 0.0);
 }
 
-fn filled_sample(uv: vec2f) -> vec3f {
-  return textureSampleLevel(filled, bilinear, uv, 0.0).rgb;
+fn filled_sample(uv: vec2f) -> vec4f {
+  return textureSampleLevel(filled, bilinear, uv, 0.0);
 }
 
 struct March {
@@ -124,12 +124,12 @@ fn parallax_uv(u: vec2f, o: vec2f) -> March {
 
 // Revealed background: average a short run of background-depth samples across
 // the direction of motion, so the gap reads as a soft continuation of what is
-// behind instead of one edge pixel smeared into lines.
-fn hole_colour(m: March, o: vec2f) -> vec3f {
+// behind instead of one edge pixel smeared into lines. Returns premultiplied RGBA.
+fn hole_colour(m: March, o: vec2f) -> vec4f {
   let dir = normalize(o * uniforms.depth_size + vec2f(1e-6, 0.0));
   let across = vec2f(-dir.y, dir.x) / uniforms.depth_size;
   let along = dir / uniforms.depth_size;
-  var sum = vec3f(0.0);
+  var sum = vec4f(0.0);
   var weight = 0.0;
   for (var k = -HOLE_TAPS; k <= HOLE_TAPS; k = k + 1) {
     for (var j = 0; j < 3; j = j + 1) {
@@ -139,13 +139,15 @@ fn hole_colour(m: March, o: vec2f) -> vec3f {
       let n = nearness_nearest(p);
       if (n <= m.background + 0.08) {
         let w = 1.0 / (1.0 + abs(f32(k)) * 0.35);
-        sum += colour_sample(p) * w;
+        let c = colour_sample(p);
+        sum += vec4f(c.rgb * c.a, c.a) * w;
         weight += w;
       }
     }
   }
   if (weight <= 0.0) {
-    return colour_sample(m.s);
+    let c = colour_sample(m.s);
+    return vec4f(c.rgb * c.a, c.a);
   }
   return sum / weight;
 }
@@ -153,16 +155,17 @@ fn hole_colour(m: March, o: vec2f) -> vec3f {
 // Depth of field: a golden-angle disk gather whose radius grows with the
 // distance from the focus depth (the depth under the pointer). Taps that are both nearer and more in focus
 // than the centre are skipped, so sharp foreground does not bleed into a
-// blurred background as a halo.
-fn defocused(s: vec2f, n: f32, aspect: f32) -> vec3f {
+// blurred background as a halo. Returns premultiplied RGBA.
+fn defocused(s: vec2f, n: f32, aspect: f32) -> vec4f {
   let focus = focus_state[0];
   let defocus = smoothstep(0.04, 0.55, abs(n - focus));
   let radius = uniforms.blur * MAX_BLUR * defocus;
   let centre = colour_sample(s);
+  let centre_pm = vec4f(centre.rgb * centre.a, centre.a);
   if (radius * uniforms.colour_size.y < 0.5) {
-    return centre;
+    return centre_pm;
   }
-  var sum = centre;
+  var sum = centre_pm;
   var weight = 1.0;
   for (var i = 0; i < BLUR_TAPS; i = i + 1) {
     let k = f32(i) + 0.5;
@@ -172,7 +175,8 @@ fn defocused(s: vec2f, n: f32, aspect: f32) -> vec3f {
     let tap_n = nearness_nearest(tap);
     let sharper_in_front = tap_n > n + 0.08 && abs(tap_n - focus) < abs(n - focus);
     let w = select(1.0, 0.0, sharper_in_front);
-    sum += colour_sample(tap) * w;
+    let c = colour_sample(tap);
+    sum += vec4f(c.rgb * c.a, c.a) * w;
     weight += w;
   }
   return sum / weight;
@@ -200,25 +204,28 @@ fn flat_layer(u: vec2f, o: vec2f, aspect: f32) -> vec4f {
   }
   if (is_background) {
     // Where the foreground was, the fill; elsewhere this is the photo itself.
-    var rgb = filled_sample(s);
     if (uniforms.view > 0.5) {
-      rgb = vec3f(0.04 + 0.92 * min(n, uniforms.cutoff));
+      let rgb = vec3f(0.04 + 0.92 * min(n, uniforms.cutoff));
+      return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), 1.0);
     }
-    else if (uniforms.blur > 0.0 && n < uniforms.cutoff - 0.06) {
-      rgb = defocused(s, n, aspect);
+    if (uniforms.blur > 0.0 && n < uniforms.cutoff - 0.06) {
+      return clamp(defocused(s, n, aspect), vec4f(0.0), vec4f(1.0));
     }
-    return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), 1.0);
+    let c = filled_sample(s);
+    let a = clamp(c.a, 0.0, 1.0);
+    return vec4f(clamp(c.rgb, vec3f(0.0), vec3f(1.0)) * a, a);
   }
-  var rgb = colour_sample(s);
   if (uniforms.view > 0.5) {
-    rgb = vec3f(0.04 + 0.92 * n);
+    let rgb = clamp(vec3f(0.04 + 0.92 * n), vec3f(0.0), vec3f(1.0));
+    return vec4f(rgb * alpha, alpha);
   }
-  else if (uniforms.blur > 0.0) {
-    rgb = defocused(s, n, aspect);
+  if (uniforms.blur > 0.0) {
+    return clamp(defocused(s, n, aspect), vec4f(0.0), vec4f(1.0)) * alpha;
   }
-  rgb = clamp(rgb, vec3f(0.0), vec3f(1.0));
-  // Premultiplied, so content behind shows through a cut-out's soft edge.
-  return vec4f(rgb * alpha, alpha);
+  let c = colour_sample(s);
+  let a = clamp(c.a, 0.0, 1.0) * alpha;
+  // Premultiplied, so content behind shows through a cut-out's soft edge or source transparency.
+  return vec4f(clamp(c.rgb, vec3f(0.0), vec3f(1.0)) * a, a);
 }
 
 @fragment
@@ -248,18 +255,17 @@ fn fs_main(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let m = parallax_uv(u, o);
   let s = m.s;
   let n = m.n;
-  var rgb: vec3f;
   if (uniforms.view > 0.5) {
-    rgb = vec3f(0.04 + 0.92 * select(n, m.background, m.hole > 0.5));
+    let rgb = vec3f(0.04 + 0.92 * select(n, m.background, m.hole > 0.5));
+    return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), 1.0);
   }
-  else if (m.hole > 0.5) {
-    rgb = hole_colour(m, o);
+  if (m.hole > 0.5) {
+    return clamp(hole_colour(m, o), vec4f(0.0), vec4f(1.0));
   }
-  else if (uniforms.blur > 0.0) {
-    rgb = defocused(s, n, aspect);
+  if (uniforms.blur > 0.0) {
+    return clamp(defocused(s, n, aspect), vec4f(0.0), vec4f(1.0));
   }
-  else {
-    rgb = colour_sample(s);
-  }
-  return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), 1.0);
+  let c = colour_sample(s);
+  let a = clamp(c.a, 0.0, 1.0);
+  return vec4f(clamp(c.rgb, vec3f(0.0), vec3f(1.0)) * a, a);
 }

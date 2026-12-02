@@ -96,11 +96,17 @@ function drawScaled(scratch: Scratch, source: CanvasImageSource, width: number, 
   return context.getImageData(0, 0, width, height).data
 }
 
-function sourceSize(source: CanvasImageSource): [number, number] {
+export function sourceSize(source: CanvasImageSource): [number, number] {
   if (typeof HTMLImageElement !== 'undefined' && source instanceof HTMLImageElement)
     return [source.naturalWidth, source.naturalHeight]
   if (typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement)
     return [source.videoWidth, source.videoHeight]
+  if ('displayWidth' in source && 'displayHeight' in source) {
+    return [
+      Number(source.displayWidth ?? 0),
+      Number(source.displayHeight ?? 0),
+    ]
+  }
   const sized = source as { width?: number, height?: number }
   return [
     Number(sized.width ?? 0),
@@ -108,28 +114,44 @@ function sourceSize(source: CanvasImageSource): [number, number] {
   ]
 }
 
-export interface PreparedFrame {
+export interface PreparedModelInput {
   /** Model input, planar RGB. */
   nchw: Float32Array
   /** Model input size, which is also the depth output size. */
   depthSize: [number, number]
+}
+
+export interface PreparedFrame extends PreparedModelInput {
   /** Display colour at the source aspect ratio. */
   rgba: Uint8ClampedArray
   colourSize: [number, number]
 }
 
-/** Reusable canvases for preprocessing. Not safe for concurrent use. */
-export function createPreprocessor() {
+/** Reusable canvas for model input preprocessing only (no full-res colour readback). */
+export function createModelPreprocessor() {
   const modelScratch = createScratch()
-  const displayScratch = createScratch()
-  return (source: CanvasImageSource, model: DepthModelSpec, resolution: number): PreparedFrame => {
+  return (source: CanvasImageSource, model: DepthModelSpec, resolution: number): PreparedModelInput => {
     const [width, height] = sourceSize(source)
     const depthSize = inferenceSize(model, width, height, resolution)
     const modelRgba = drawScaled(modelScratch, source, depthSize[0], depthSize[1])
+    return {
+      nchw: rgbaToNchw(modelRgba, depthSize[0], depthSize[1], model.normalization),
+      depthSize,
+    }
+  }
+}
+
+/** Reusable canvases for preprocessing (model input + display colour). Not safe for concurrent use. */
+export function createPreprocessor() {
+  const prepareModel = createModelPreprocessor()
+  const displayScratch = createScratch()
+  return (source: CanvasImageSource, model: DepthModelSpec, resolution: number): PreparedFrame => {
+    const [width, height] = sourceSize(source)
+    const { nchw, depthSize } = prepareModel(source, model, resolution)
     const colourSize = fitWithin(width, height, MAX_COLOUR_SIDE)
     const rgba = drawScaled(displayScratch, source, colourSize[0], colourSize[1])
     return {
-      nchw: rgbaToNchw(modelRgba, depthSize[0], depthSize[1], model.normalization),
+      nchw,
       depthSize,
       rgba,
       colourSize,
@@ -164,6 +186,18 @@ function readColour(source: CanvasImageSource): Pick<PrecompiledFrame, 'rgba' | 
   return { rgba, colourSize }
 }
 
+/** Decode a grayscale depth image/canvas (red channel, near = bright) into 0..1 nearness. */
+export function readNearnessImage(depthMap: CanvasImageSource): { nearness: Float32Array, depthSize: [number, number] } {
+  const [dw, dh] = sourceSize(depthMap)
+  if (!dw || !dh)
+    throw new Error('[img-auto-parallax] depth map has no intrinsic size.')
+  const depthRgba = drawScaled(getPrecompiledScratch().depth, depthMap, dw, dh)
+  return {
+    nearness: rgbaToNearness(depthRgba, dw * dh),
+    depthSize: [dw, dh],
+  }
+}
+
 /** Colour at display size plus a depth map stored by `cache-depth-map`. */
 export function readStored(source: CanvasImageSource, map: StoredDepthMap): PrecompiledFrame {
   return {
@@ -176,13 +210,10 @@ export function readStored(source: CanvasImageSource, map: StoredDepthMap): Prec
 /** Colour at display size plus a decoded depth map (red channel, near = bright). */
 export function readPrecompiled(source: CanvasImageSource, depthMap: CanvasImageSource): PrecompiledFrame {
   const { rgba, colourSize } = readColour(source)
-  const [dw, dh] = sourceSize(depthMap)
-  if (!dw || !dh)
-    throw new Error('[img-auto-parallax] depth map has no intrinsic size.')
-  const depthRgba = drawScaled(getPrecompiledScratch().depth, depthMap, dw, dh)
+  const { nearness, depthSize } = readNearnessImage(depthMap)
   return {
-    nearness: rgbaToNearness(depthRgba, dw * dh),
-    depthSize: [dw, dh],
+    nearness,
+    depthSize,
     rgba,
     colourSize,
   }

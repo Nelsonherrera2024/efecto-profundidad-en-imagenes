@@ -1,11 +1,11 @@
 import type { Buffer, Gpu } from 'vgpu'
 import type { DepthModelOption, DepthModelSpec } from './models'
 import type { Ort, OrtSession, OrtTensor } from './ort'
-import type { PreparedFrame } from './preprocess'
+import type { PreparedFrame, PreparedModelInput } from './preprocess'
 import type { DepthMapCache, ModelCache } from './storage'
 import { DEFAULT_MODEL, resolveModel } from './models'
 import { adoptOrtDevice, assertGpuTensor, createSession, fetchModel, loadOrt, withWrappedTensor } from './ort'
-import { createPreprocessor } from './preprocess'
+import { createModelPreprocessor, createPreprocessor } from './preprocess'
 import { readModel, writeModel } from './storage'
 
 export interface ModelProgress {
@@ -114,7 +114,7 @@ export function preload(model: DepthModelOption = config.model): Promise<void> {
   return getModelSession(model).then(() => undefined)
 }
 
-interface EstimateOptions {
+export interface EstimateOptions {
   /** Long side of the model input, in pixels. */
   resolution: number
 }
@@ -125,13 +125,22 @@ export interface ModelSession {
   /** Stable identity of the resolved model (its URL). */
   readonly key: string
   /**
-   * Run the model on a frame. `consume` receives the GPU-resident result and
-   * must use it synchronously; it is released right afterwards.
+   * Run the model on a frame (also capturing display-resolution RGBA). `consume`
+   * receives the GPU-resident result and must use it synchronously; it is released right afterwards.
    */
   estimate: (
     source: CanvasImageSource,
     options: EstimateOptions,
     consume: (depth: Buffer, prepared: PreparedFrame) => void,
+  ) => Promise<void>
+  /**
+   * Run the model on a frame without reading back display-resolution colour bytes.
+   * Ideal when colour is uploaded straight to the GPU (e.g. `<video>` or DOM-in-Canvas).
+   */
+  estimateDepth: (
+    source: CanvasImageSource,
+    options: EstimateOptions,
+    consume: (depth: Buffer, depthSize: [number, number]) => void,
   ) => Promise<void>
 }
 
@@ -139,9 +148,17 @@ export interface ModelSession {
 let sharedGpu: Promise<Gpu> | undefined
 const sessions = new Map<string, Promise<ModelSession>>()
 let preprocessor: ReturnType<typeof createPreprocessor> | undefined
+let modelPreprocessor: ReturnType<typeof createModelPreprocessor> | undefined
 
-// One device, one queue: inference runs one frame at a time across all models.
+// One device, one queue: WASM asyncify cannot be re-entered concurrently, so both
+// session creation and inference run one at a time across all models.
 let queue: Promise<unknown> = Promise.resolve()
+
+function enqueue<T>(work: () => Promise<T>): Promise<T> {
+  const job = queue.then(work)
+  queue = job.catch(() => undefined)
+  return job
+}
 
 function getCore(): Promise<Core> {
   core ??= (async () => {
@@ -210,17 +227,14 @@ async function createModelSession(ort: Ort, model: DepthModelSpec, key: string, 
   if (model.requiresF16 && !supportsF16)
     throw new Error(`${model.label ?? key} needs the WebGPU "shader-f16" feature, which this GPU lacks.`)
   const bytes = await loadModelBytes(key, cache, slot)
-  const session: OrtSession = await createSession(ort, bytes, model.label ?? key, { logSeverityLevel: 3 })
+  const session: OrtSession = await enqueue(() => createSession(ort, bytes, model.label ?? key, { logSeverityLevel: 3 }))
   sharedGpu ??= adoptOrtDevice(ort)
   const gpu = await sharedGpu
 
-  async function runOne(
-    source: CanvasImageSource,
-    options: EstimateOptions,
-    consume: (depth: Buffer, prepared: PreparedFrame) => void,
+  async function runPrepared<T extends PreparedModelInput>(
+    prepared: T,
+    consume: (depth: Buffer, prepared: T) => void,
   ): Promise<void> {
-    preprocessor ??= createPreprocessor()
-    const prepared = preprocessor(source, model, options.resolution)
     const [width, height] = prepared.depthSize
     const input = new ort.Tensor('float32', prepared.nchw, [1, 3, height, width])
     let outputs: Record<string, OrtTensor> | undefined
@@ -247,9 +261,18 @@ async function createModelSession(ort: Ort, model: DepthModelSpec, key: string, 
     model,
     key,
     estimate(source, options, consume) {
-      const job = queue.then(() => runOne(source, options, consume))
-      queue = job.catch(() => undefined)
-      return job
+      return enqueue(() => {
+        preprocessor ??= createPreprocessor()
+        return runPrepared(preprocessor(source, model, options.resolution), consume)
+      })
+    },
+    estimateDepth(source, options, consume) {
+      return enqueue(() => {
+        modelPreprocessor ??= createModelPreprocessor()
+        return runPrepared(modelPreprocessor(source, model, options.resolution), (depth, prepared) => {
+          consume(depth, prepared.depthSize)
+        })
+      })
     },
   }
 }

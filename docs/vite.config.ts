@@ -33,6 +33,10 @@ export default defineConfig({
         replacement: src('define.ts'),
       },
       {
+        find: /^img-auto-parallax\/primitives$/,
+        replacement: src('primitives.ts'),
+      },
+      {
         find: /^img-auto-parallax$/,
         replacement: src('index.ts'),
       },

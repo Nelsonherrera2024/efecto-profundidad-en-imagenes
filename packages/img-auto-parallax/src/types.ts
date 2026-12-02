@@ -4,11 +4,19 @@
 import type { DepthModelPreset } from './models'
 import type { DepthMapCache, ModelCache } from './storage'
 
+export type { DepthData, DepthProcessor, DepthRefineOptions } from './depth-processor'
 export type { ImgAutoParallaxElement } from './element'
+export type { FitTransform, ObjectFit, ObjectPosition } from './fit'
 export type { GyroPermission } from './gyro'
 export type { DepthModelOption, DepthModelPreset, DepthModelSpec } from './models'
-export type { ImgAutoParallaxConfig, ModelProgress } from './runtime'
+export type { ParallaxMotion, ParallaxMotionFrame, ParallaxMotionOptions } from './motion'
+export type { ParallaxPipeline } from './pipeline'
+export type { PrecompiledFrame, PreparedFrame, PreparedModelInput } from './preprocess'
+export type { ColourSource, ColourUploadOptions, ParallaxDrawParams, ParallaxRenderer, RgbaSource } from './renderer'
+export type { EstimateOptions, ImgAutoParallaxConfig, ModelProgress, ModelSession } from './runtime'
 export type { DepthMapCache, ModelCache } from './storage'
+export type { ResolvedTrigger } from './trigger'
+export type { ParallaxViewport, ParallaxViewportOptions } from './viewport'
 
 /**
  * - `static`      plain image: disabled, or out of view (GPU resources released)

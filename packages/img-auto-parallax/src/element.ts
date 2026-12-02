@@ -1,25 +1,23 @@
-import type { Gpu, Surface } from 'vgpu'
+import type { Gpu } from 'vgpu'
 import type { CachedDepth } from './depth-cache'
-import type { ObjectFit, ObjectPosition } from './fit'
 import type { DepthModelOption } from './models'
+import type { ParallaxMotion, ParallaxMotionFrame } from './motion'
 import type { ParallaxPipeline } from './pipeline'
 import type { ModelSession } from './runtime'
 import type { DepthMapCache, ModelCache, StoredDepthMap } from './storage'
-import type { ResolvedTrigger } from './trigger'
-import type { ImgAutoParallaxEventMap, ParallaxDepthSource, ParallaxErrorDetail, ParallaxFocusBlurOn, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxSource, ParallaxState, ParallaxStats, ParallaxTrigger, ParallaxTriggerTarget, ParallaxView } from './types'
-import { surface } from 'vgpu'
+import type { ImgAutoParallaxEventMap, ParallaxDepthSource, ParallaxErrorDetail, ParallaxFocusBlurOn, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxState, ParallaxStats, ParallaxTrigger, ParallaxTriggerTarget, ParallaxView } from './types'
+import type { ParallaxViewport } from './viewport'
 import { estimateDepth, forgetDepth, getDepth, hasDepth, isDisposed, readModelDepth } from './depth-cache'
-import { CENTRED, fitTransform, parseObjectPosition } from './fit'
-import { gyroAvailable, needsGyroPermission, prefersGyro, requestGyroPermission, subscribeGyro } from './gyro'
-import { parseMultiplier, resolveMultiplier, stringifyMultiplier } from './multiplier'
-import { subscribePagePointer } from './page-pointer'
+import { createParallaxMotion } from './motion'
+import { parseMultiplier, stringifyMultiplier } from './multiplier'
 import { createParallaxPipeline } from './pipeline'
 import { readPrecompiled, readStored } from './preprocess'
+import { LAYER_INDEX } from './renderer'
 import { configEvents, getDefaultModel, getDepthMapCache, getModelCache, getModelSession, getRenderGpu, hasWebGpu, warnWebGpuUnavailable } from './runtime'
-import { scrollProgress, subscribeScroll } from './scroll'
 import { DEPTH_MAP_CACHES, MODEL_CACHES, readDepthMap, writeDepthMap } from './storage'
-import { DEPRECATED_TRIGGERS, documentScrollProgress, parseTriggerTarget, resolveTrigger, triggerTokens } from './trigger'
-import { clamp1, dimensionToCss, easeFactor, parseEnum, parseNumber } from './utils'
+import { DEPRECATED_TRIGGERS, parseTriggerTarget, triggerTokens } from './trigger'
+import { dimensionToCss, parseEnum, parseNumber } from './utils'
+import { createParallaxViewport } from './viewport'
 
 const IDLES: readonly ParallaxIdle[] = ['none', 'sway']
 
@@ -32,20 +30,6 @@ const LAYERS: readonly ParallaxLayer[] = [
   'foreground',
   'flat',
   'background',
-]
-const LAYER_INDEX: Record<ParallaxLayer, 0 | 1 | 2 | 3> = {
-  image: 0,
-  foreground: 1,
-  flat: 2,
-  background: 3,
-}
-
-const OBJECT_FITS: readonly ObjectFit[] = [
-  'fill',
-  'contain',
-  'cover',
-  'none',
-  'scale-down',
 ]
 
 /** Attributes forwarded verbatim to the inner `<img>`. */
@@ -127,7 +111,7 @@ const RELEASE_DELAY = 1000
 
 interface GpuView {
   readonly gpu: Gpu
-  readonly output: Surface
+  readonly viewport: ParallaxViewport
   readonly pipeline: ParallaxPipeline
 }
 
@@ -135,7 +119,7 @@ interface GpuView {
 // eslint-disable-next-line ts/no-unsafe-declaration-merging
 export interface ImgAutoParallaxElement {
   addEventListener: (<K extends keyof ImgAutoParallaxEventMap>(type: K, listener: (this: ImgAutoParallaxElement, event: ImgAutoParallaxEventMap[K]) => unknown, options?: boolean | AddEventListenerOptions) => void) & ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => void)
-  removeEventListener: (<K extends keyof ImgAutoParallaxEventMap>(type: K, listener: (this: ImgAutoParallaxElement, event: ImgAutoParallaxEventMap[K]) => unknown, options?: boolean | EventListenerOptions) => void) & ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => void)
+  removeEventListener: (<K extends keyof ImgAutoParallaxEventMap>(type: K, listener: (this: ImgAutoParallaxElement, event: ImgAutoParallaxEventMap[K]) => unknown, options?: boolean | AddEventListenerOptions) => void) & ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => void)
 }
 
 /**
@@ -174,6 +158,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 
   readonly #img: HTMLImageElement
   readonly #canvas: HTMLCanvasElement
+  readonly #motion: ParallaxMotion
   #view: GpuView | undefined
   #starting: Promise<void> | undefined
   #lifecycle = 0
@@ -187,37 +172,11 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #forceFresh = false
   #visible = false
   #releaseTimer: ReturnType<typeof setTimeout> | undefined
-  #resizeObserver: ResizeObserver | undefined
   #intersectionObserver: IntersectionObserver | undefined
-  #unsubscribeGyro: (() => void) | undefined
-  #unsubscribePage: (() => void) | undefined
-  #unsubscribeScroll: (() => void) | undefined
-  /** With a `document` or selector hover target: the pointer is inside that target. */
-  #hoverInside = false
-  /** Where the pointer is over this image (0..1), for depth-of-field focus; null when not over it. */
-  #focusUv: [number, number] | null = null
-  #fit: ObjectFit = 'fill'
-  #position: ObjectPosition = CENTRED
-  /** Layout size in CSS px. */
-  #box: [number, number] = [0, 0]
-
-  readonly #pointer: [number, number] = [0, 0]
-  readonly #target: [number, number] = [0, 0]
-  /** The last input before `multiplier`, so a new multiplier applies to it at once. */
-  #input: { source: ParallaxSource, x: number, y: number } | undefined
-  /** Seconds into the sway cycle this element starts at, so images on one page drift out of step. */
-  readonly #swayPhase = Math.random() * 77
-  /** Someone is actively steering (hovering, tilting, or `setPointer`). */
-  #engaged = false
   #raf: number | undefined
-  #lastTick: number | undefined
   #dirty = false
-  /** 0..1: how much depth-of-field focus follows the pointer (eased). */
-  #follow = 0
-  /** 0..1: how much of `focusBlur` is applied (eased); `focusBlurOn="hover"` fades it out unless a pointer is over the image. */
-  #blur = 1
-  /** Keep drawing until this time so the GPU-side focus pull can settle. */
-  #settleUntil = 0
+  /** Whether the last press was a touch (or pen): long-press menus are suppressed only for those. */
+  #lastPointerTouch = false
   readonly #stats: ParallaxStats = { depthSource: null, depthTime: null, frames: 0 }
 
   constructor() {
@@ -232,8 +191,15 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#canvas.setAttribute('aria-hidden', 'true')
     root.append(style, this.#img, this.#canvas)
 
+    this.#motion = createParallaxMotion({
+      element: this,
+      visible: false,
+      onChange: () => this.#requestRedraw(),
+      onWarn: warnOnce,
+    })
+
     this.#img.addEventListener('load', () => {
-      this.#readLayout()
+      this.#view?.viewport.readLayout()
       this.dispatchEvent(new Event('load'))
       if (this.#view && this.#active)
         void this.#estimate()
@@ -246,13 +212,10 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     })
     this.#img.addEventListener('transitionrun', (event) => {
       if (event.propertyName === 'object-fit' || event.propertyName === 'object-position') {
-        this.#readLayout()
+        this.#view?.viewport.readLayout()
         this.#requestRedraw()
       }
     })
-    this.addEventListener('pointermove', this.#onPointerMove)
-    this.addEventListener('pointerleave', this.#onPointerLeave)
-    this.addEventListener('click', this.#onClick)
     this.addEventListener('pointerdown', this.#onPointerDown)
     this.addEventListener('dragstart', this.#onDragStart)
     this.addEventListener('contextmenu', this.#onContextMenu)
@@ -276,7 +239,6 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   get disabled(): boolean { return this.hasAttribute('disabled') }
   set disabled(value: boolean) { this.toggleAttribute('disabled', value) }
 
-  /** Model for this element: `auto`, a preset (`q4f16`, `q4`, `fp16`, `fp32`) or a registered name. Defaults to `configure({ model })`. */
   /**
    * A precompiled depth map (grayscale, near = bright, any size), e.g. from
    * `img-auto-parallax-build precompute`. When set, no model or ONNX Runtime is loaded.
@@ -473,10 +435,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
    * control. Works with any trigger; use `trigger="manual"` to ignore others.
    */
   setPointer(x: number | null, y = 0): void {
-    if (x === null)
-      this.#release()
-    else
-      this.#steer(x, y, 'manual')
+    this.#motion.setPointer(x, y)
   }
 
   /** Re-run depth estimation for the current image, bypassing the shared cache. */
@@ -501,16 +460,14 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 
   connectedCallback(): void {
     this.#lifecycle += 1
-    this.#resizeObserver = new ResizeObserver(() => this.#measure())
-    this.#resizeObserver.observe(this)
     this.#intersectionObserver = new IntersectionObserver((entries) => {
       this.#visible = entries.some(entry => entry.isIntersecting)
+      this.#motion.setVisible(this.#visible)
       clearTimeout(this.#releaseTimer)
       if (this.#visible) {
         this.#sync()
         // Pick up the scroll position at once rather than on the next scroll.
-        if (this.#unsubscribeScroll)
-          this.#onScroll()
+        this.#motion.sampleScroll()
       }
       else {
         this.#releaseTimer = setTimeout(() => this.#hibernate(), RELEASE_DELAY)
@@ -518,7 +475,8 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     }, { rootMargin: '200px' })
     this.#intersectionObserver.observe(this)
     configEvents.addEventListener('change', this.#onConfigChange)
-    this.#updateInputs()
+    this.#syncMotionConfig()
+    this.#motion.connect()
     this.#sync()
   }
 
@@ -526,15 +484,10 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#lifecycle += 1
     this.#estimateToken += 1
     this.#estimatedKey = undefined
-    this.#resizeObserver?.disconnect()
     this.#intersectionObserver?.disconnect()
     configEvents.removeEventListener('change', this.#onConfigChange)
-    this.#unsubscribeGyro?.()
-    this.#unsubscribeGyro = undefined
-    this.#unsubscribePage?.()
-    this.#unsubscribePage = undefined
-    this.#unsubscribeScroll?.()
-    this.#unsubscribeScroll = undefined
+    this.#motion.disconnect()
+    this.#motion.setVisible(false)
     this.#visible = false
     clearTimeout(this.#releaseTimer)
     this.#stopLoop()
@@ -588,7 +541,10 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       case 'defocus':
         if (value !== null)
           warnFocusRename(name)
-        this.#requestRedraw()
+        this.#motion.configure({ focusBlur: this.focusBlur })
+        break
+      case 'focus-blur':
+        this.#motion.configure({ focusBlur: this.focusBlur })
         break
       case 'refocus':
         if (value !== null)
@@ -601,24 +557,32 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       case 'invert':
         if (value !== null)
           warnOnce('invert', '`invert` is deprecated: use `multiplier="-1"` (or `multiplier="-1 1"` to reverse one axis).')
-        this.#applyInput()
+        this.#motion.configure({ invert: this.invert })
         break
       case 'multiplier':
-        this.#applyInput()
+        this.#motion.configure({ multiplier: this.multiplier })
+        break
+      case 'idle':
+        this.#motion.configure({ idle: this.idle })
+        break
+      case 'smoothing':
+        this.#motion.configure({ smoothing: this.smoothing })
         break
       case 'trigger':
         for (const token of triggerTokens(value)) {
           if (token in DEPRECATED_TRIGGERS)
             warnOnce(`trigger ${token}`, `\`trigger="${token}"\` is deprecated: use ${DEPRECATED_TRIGGERS[token]}.`)
         }
-        this.#release()
-        this.#updateInputs()
+        this.#motion.configure({ trigger: this.trigger })
         break
       case 'trigger-target':
+        this.#motion.configure({ triggerTarget: this.triggerTarget })
+        break
       case 'trigger-hover-target':
+        this.#motion.configure({ triggerHoverTarget: this.triggerHoverTarget })
+        break
       case 'trigger-scroll-target':
-        this.#release()
-        this.#updateInputs()
+        this.#motion.configure({ triggerScrollTarget: this.triggerScrollTarget })
         break
       default:
         this.#requestRedraw()
@@ -627,14 +591,30 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 
   // ---- internals -------------------------------------------------------------
 
+  #syncMotionConfig(): void {
+    this.#motion.configure({
+      trigger: this.trigger,
+      triggerTarget: this.triggerTarget,
+      triggerHoverTarget: this.triggerHoverTarget,
+      triggerScrollTarget: this.triggerScrollTarget,
+      multiplier: this.multiplier,
+      invert: this.invert,
+      idle: this.idle,
+      smoothing: this.smoothing,
+      focusBlur: this.focusBlur,
+      focusBlurOn: this.focusBlurOn,
+    })
+  }
+
   /** Before there is depth, start in the right blur state rather than fading on the first frame. */
   #onFocusBlurOnChange(): void {
+    const focusBlurOn = this.focusBlurOn
     if (!this.#hasDepth) {
-      this.#blur = this.focusBlurOn === 'hover'
+      this.#motion.snapBlur(focusBlurOn === 'hover'
         ? 0
-        : 1
+        : 1)
     }
-    this.#requestRedraw()
+    this.#motion.configure({ focusBlurOn })
   }
 
   get #active(): boolean {
@@ -691,33 +671,6 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       : option
   }
 
-  /** The input sources the trigger enables (`manual` alone enables none), and their targets. */
-  get #trigger(): ResolvedTrigger {
-    return resolveTrigger(this.getAttribute('trigger'), {
-      target: this.getAttribute('trigger-target'),
-      hover: this.getAttribute('trigger-hover-target'),
-      scroll: this.getAttribute('trigger-scroll-target'),
-    }, prefersGyro())
-  }
-
-  /** The element a target names: this image for `self`, the matching element for a selector. */
-  #resolveTarget(target: ParallaxTriggerTarget): Element | null {
-    if (target === 'self')
-      return this
-    if (target === 'document')
-      return null
-    const root = this.getRootNode() as Document | ShadowRoot
-    try {
-      return root.querySelector(target) ?? (root === document
-        ? null
-        : document.querySelector(target))
-    }
-    catch {
-      warnOnce(`selector ${target}`, `\`${target}\` is not a valid trigger target: use \`self\`, \`document\` or a CSS selector.`)
-      return null
-    }
-  }
-
   #setState(state: ParallaxState, error?: unknown): void {
     if (this.dataset.state === state)
       return
@@ -744,9 +697,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     if (this.disabled) {
       this.#stopLoop()
       this.#releaseView()
-      this.#pointer[0] = this.#pointer[1] = this.#target[0] = this.#target[1] = 0
-      this.#input = undefined
-      this.#engaged = false
+      this.#motion.reset()
       this.#writePointerVars()
       this.#setState('static')
       return
@@ -803,9 +754,11 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     try {
       this.#view = {
         gpu,
-        output: surface(gpu, this.#canvas, {
+        viewport: createParallaxViewport(gpu, this.#canvas, {
+          host: this,
           dpr: [1, 2],
           alphaMode: 'premultiplied',
+          onResize: () => this.#requestRedraw(),
         }),
         pipeline: createParallaxPipeline(gpu),
       }
@@ -816,7 +769,6 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#setState('unsupported', error)
       return
     }
-    this.#measure()
     await this.#estimate()
   }
 
@@ -960,7 +912,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#hasDepth = true
       this.#stats.depthSource = made?.source ?? 'shared'
       this.#stats.depthTime = made?.time ?? null
-      this.#draw(view)
+      this.#draw(view, this.#motion.peek())
     }
     catch (error) {
       if (stale())
@@ -1034,56 +986,23 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     }
     catch {}
     try {
-      view.output.dispose()
+      view.viewport.dispose()
     }
     catch {}
   }
 
-  #measure(): void {
-    const view = this.#view
-    if (!view)
-      return
-    // Layout size, unaffected by any CSS transform on the element.
-    const width = this.offsetWidth
-    const height = this.offsetHeight
-    this.#box = [width, height]
-    if (width > 0 && height > 0) {
-      // Size the surface in device pixels, the way its own auto-resize does. Given CSS
-      // pixels, the next frame is drawn for that size, then auto-resize grows the canvas
-      // under it: above 1x the picture stays in the top-left corner until the next redraw.
-      const dpr = view.output.dpr
-      view.output.resize([
-        Math.round(this.#canvas.clientWidth * dpr),
-        Math.round(this.#canvas.clientHeight * dpr),
-      ])
-    }
-    this.#readLayout()
-    this.#requestRedraw()
-  }
-
-  /** `object-fit` / `object-position` set on the element (they compute even though they only apply to the inner <img>). */
-  #readLayout(): void {
-    const style = getComputedStyle(this)
-    const fit = style.objectFit as ObjectFit
-    this.#fit = OBJECT_FITS.includes(fit)
-      ? fit
-      : 'fill'
-    this.#position = parseObjectPosition(style.objectPosition)
-  }
-
-  #draw(view: GpuView, dt = 1 / 60): void {
+  #draw(view: GpuView, motion: ParallaxMotionFrame): void {
     this.#stats.frames += 1
-    view.pipeline.draw(view.gpu, view.output, {
-      pointer: this.#pointer,
+    view.pipeline.draw(view.viewport.surface, {
+      pointer: motion.pointer,
       strength: this.strength,
       focus: this.focusDepth,
       depthView: this.view === 'depth',
-      blur: this.focusBlur * this.#blur,
-      // Over the image, focus on what is under the pointer itself, whatever the multiplier.
-      focusPoint: this.#focusUv ?? [this.#pointer[0] * 0.5 + 0.5, this.#pointer[1] * 0.5 + 0.5],
-      follow: this.#follow,
-      dt,
-      fit: fitTransform(this.#fit, this.#box, [this.#img.naturalWidth, this.#img.naturalHeight], this.#position),
+      blur: this.focusBlur * motion.blur,
+      focusPoint: motion.focusPoint,
+      follow: motion.follow,
+      dt: motion.dt,
+      fit: view.viewport.fitTransform([this.#img.naturalWidth, this.#img.naturalHeight]),
       layer: LAYER_INDEX[this.layer],
       cutoff: this.cutoff,
     })
@@ -1091,9 +1010,10 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 
   /** Expose the smoothed pointer to CSS, for your own effects. */
   #writePointerVars(): void {
-    this.style.setProperty('--img-auto-parallax-x', this.#pointer[0].toFixed(4))
-    this.style.setProperty('--img-auto-parallax-y', this.#pointer[1].toFixed(4))
-    this.toggleAttribute('data-active', this.#engaged)
+    const [x, y] = this.#motion.pointer
+    this.style.setProperty('--img-auto-parallax-x', x.toFixed(4))
+    this.style.setProperty('--img-auto-parallax-y', y.toFixed(4))
+    this.toggleAttribute('data-active', this.#motion.engaged)
   }
 
   #requestRedraw(): void {
@@ -1107,73 +1027,22 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     if (this.#raf !== undefined)
       cancelAnimationFrame(this.#raf)
     this.#raf = undefined
-    this.#lastTick = undefined
+    this.#motion.pauseClock()
   }
 
   #tick = (now: number): void => {
     this.#raf = undefined
     const view = this.#view
     if (!view || !this.#hasDepth || this.disabled) {
-      this.#lastTick = undefined
+      this.#motion.pauseClock()
       return
     }
-    const swaying = this.idle === 'sway' && !this.#engaged && this.#visible
-    if (swaying) {
-      const t = now / 1000 + this.#swayPhase
-      const [mx, my] = this.#factor('sway')
-      this.#target[0] = Math.sin(t * Math.PI * 2 / 7) * 0.6 * mx
-      this.#target[1] = Math.sin(t * Math.PI * 2 / 11) * 0.35 * my
-    }
-    const dt = this.#lastTick === undefined
-      ? 1 / 60
-      : Math.min(0.1, (now - this.#lastTick) / 1000)
-    const ease = easeFactor(dt, this.smoothing)
-    let moving = false
-    // A pointer steering from outside the image (a `document` or selector hover target)
-    // does not pull focus: it only follows a pointer over this image.
-    const pointerAway = this.#input?.source === 'hover' && !this.#focusUv
-    const steering = this.#engaged && !pointerAway
-    const followGoal = steering || swaying
-      ? 1
-      : 0
-    // `focus-blur-on="hover"` keeps depth of field for a pointer over the image: gyro,
-    // sway, and `setPointer` steer without one, so the image stays sharp for them.
-    const blurGoal = this.focusBlurOn === 'always' || (steering && this.#focusUv)
-      ? 1
-      : 0
-    if (Math.abs(followGoal - this.#follow) > 1e-3) {
-      this.#follow += (followGoal - this.#follow) * easeFactor(dt, 250)
-      moving = true
-    }
-    else {
-      this.#follow = followGoal
-    }
-    if (Math.abs(blurGoal - this.#blur) > 1e-3) {
-      this.#blur += (blurGoal - this.#blur) * easeFactor(dt, 250)
-      moving = true
-    }
-    else {
-      this.#blur = blurGoal
-    }
-    for (const axis of [0, 1] as const) {
-      const delta = this.#target[axis] - this.#pointer[axis]
-      if (Math.abs(delta) > 1e-4) {
-        this.#pointer[axis] += delta * ease
-        moving = true
-      }
-      else {
-        this.#pointer[axis] = this.#target[axis]
-      }
-    }
-    if (moving && this.focusBlur > 0)
-      this.#settleUntil = now + 800
-    if (!moving && !this.#dirty && !swaying && now > this.#settleUntil) {
-      this.#lastTick = undefined
+    const motion = this.#motion.step(now)
+    if (!motion.active && !this.#dirty)
       return
-    }
     this.#dirty = false
     try {
-      this.#draw(view, dt)
+      this.#draw(view, motion)
       this.#writePointerVars()
     }
     catch (error) {
@@ -1182,195 +1051,14 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#setState('error', error)
       return
     }
-    this.#lastTick = now
-    this.#raf = requestAnimationFrame(this.#tick)
-  }
-
-  #steer(x: number, y: number, source: ParallaxSource): void {
-    this.#engaged = true
-    this.#input = {
-      source,
-      x: clamp1(x),
-      y: clamp1(y),
-    }
-    this.#applyInput()
-  }
-
-  /** `multiplier` for one source, with the deprecated `invert` on top. */
-  #factor(source: ParallaxSource): [number, number] {
-    const [x, y] = resolveMultiplier(this.multiplier, source)
-    return this.invert
-      ? [-x, -y]
-      : [x, y]
-  }
-
-  /** Aim at the last input, scaled by the current multiplier. */
-  #applyInput(): void {
-    const input = this.#input
-    if (input) {
-      const [mx, my] = this.#factor(input.source)
-      this.#target[0] = input.x * mx
-      this.#target[1] = input.y * my
-    }
-    this.#requestRedraw()
-  }
-
-  #release(): void {
-    this.#engaged = false
-    this.#focusUv = null
-    this.#hoverInside = false
-    this.#input = undefined
-    this.#target[0] = this.#target[1] = 0
-    // With `scroll` too, a pointer that leaves hands back to the scroll position.
-    if (this.#unsubscribeScroll)
-      this.#onScroll()
-    this.#requestRedraw()
+    if (motion.active)
+      this.#raf = requestAnimationFrame(this.#tick)
   }
 
   #onConfigChange = (): void => {
     if (this.model === null)
       this.#restart()
   }
-
-  /** Subscribe to the shared gyro / page-pointer / scroll sources the trigger needs. */
-  #updateInputs(): void {
-    const { inputs, hoverTarget } = this.#trigger
-    const wantGyro = this.isConnected && inputs.has('gyro') && gyroAvailable()
-    if (wantGyro && !this.#unsubscribeGyro) {
-      this.#unsubscribeGyro = subscribeGyro((x, y) => {
-        if (this.#visible)
-          this.#steer(x, y, 'gyro')
-      })
-    }
-    else if (!wantGyro && this.#unsubscribeGyro) {
-      this.#unsubscribeGyro()
-      this.#unsubscribeGyro = undefined
-    }
-
-    // The image's own pointer events cover a `self` target; anything else watches the page.
-    const wantPage = this.isConnected && inputs.has('hover') && hoverTarget !== 'self'
-    if (wantPage && !this.#unsubscribePage) {
-      this.#unsubscribePage = subscribePagePointer(this.#onPagePointer)
-    }
-    else if (!wantPage && this.#unsubscribePage) {
-      this.#unsubscribePage()
-      this.#unsubscribePage = undefined
-    }
-
-    const wantScroll = this.isConnected && inputs.has('scroll')
-    if (wantScroll && !this.#unsubscribeScroll) {
-      this.#unsubscribeScroll = subscribeScroll(this.#onScroll)
-      this.#onScroll()
-    }
-    else if (!wantScroll && this.#unsubscribeScroll) {
-      this.#unsubscribeScroll()
-      this.#unsubscribeScroll = undefined
-    }
-  }
-
-  // -1..1 from just past one edge of the viewport to just past the other, for this image
-  // or the target element; for `document`, how far the page has scrolled.
-  #onScroll = (): void => {
-    if (!this.#visible)
-      return
-    const target = this.#trigger.scrollTarget
-    if (target === 'document') {
-      const page = document.scrollingElement ?? document.documentElement
-      this.#steer(
-        documentScrollProgress(page.scrollLeft, page.scrollWidth, page.clientWidth),
-        documentScrollProgress(page.scrollTop, page.scrollHeight, page.clientHeight),
-        'scroll',
-      )
-      return
-    }
-    const rect = this.#resolveTarget(target)?.getBoundingClientRect()
-    if (!rect?.width || !rect.height)
-      return
-    this.#steer(
-      scrollProgress(rect.left, rect.width, innerWidth),
-      scrollProgress(rect.top, rect.height, innerHeight),
-      'scroll',
-    )
-  }
-
-  // Page-wide pointer, for a `document` or selector hover target.
-  #onPagePointer = (point: { x: number, y: number } | null): void => {
-    if (!this.#visible)
-      return
-    if (!point) {
-      this.#release()
-      return
-    }
-    const rect = this.getBoundingClientRect()
-    if (!rect.width || !rect.height)
-      return
-    const target = this.#trigger.hoverTarget
-    if (target === 'document') {
-      // Measured from this image's centre and scaled to the viewport,
-      // so every image on the page leans toward the cursor together.
-      this.#steer(
-        (point.x - (rect.left + rect.width / 2)) / Math.max(1, innerWidth / 2),
-        (point.y - (rect.top + rect.height / 2)) / Math.max(1, innerHeight / 2),
-        'hover',
-      )
-    }
-    else {
-      // The pointer over the target element, across its box.
-      const box = this.#resolveTarget(target)?.getBoundingClientRect()
-      const tu = box?.width
-        ? (point.x - box.left) / box.width
-        : -1
-      const tv = box?.height
-        ? (point.y - box.top) / box.height
-        : -1
-      if (tu < 0 || tu > 1 || tv < 0 || tv > 1) {
-        // Leaving hands back to the other inputs; staying outside changes nothing.
-        if (this.#hoverInside)
-          this.#release()
-        return
-      }
-      this.#hoverInside = true
-      this.#steer(tu * 2 - 1, tv * 2 - 1, 'hover')
-    }
-    const u = (point.x - rect.left) / rect.width
-    const v = (point.y - rect.top) / rect.height
-    this.#focusUv = u >= 0 && u <= 1 && v >= 0 && v <= 1
-      ? [u, v]
-      : null
-  }
-
-  /** Hover with a `self` target: this image's own pointer events. */
-  get #selfHover(): boolean {
-    const { inputs, hoverTarget } = this.#trigger
-    return inputs.has('hover') && hoverTarget === 'self'
-  }
-
-  // The pointer only steers while it is over the image itself.
-  #onPointerMove = (event: PointerEvent): void => {
-    if (!this.#selfHover)
-      return
-    if (event.pointerType === 'touch' && this.#unsubscribeGyro)
-      return
-    const rect = this.getBoundingClientRect()
-    if (!rect.width || !rect.height)
-      return
-    const u = (event.clientX - rect.left) / rect.width
-    const v = (event.clientY - rect.top) / rect.height
-    this.#steer(u * 2 - 1, v * 2 - 1, 'hover')
-    this.#focusUv = [u, v]
-  }
-
-  #onPointerLeave = (event: PointerEvent): void => {
-    if (!this.#selfHover)
-      return
-    if (event.pointerType === 'touch' && this.#unsubscribeGyro)
-      return
-    this.#release()
-  }
-
-  // iOS only delivers orientation events after a user gesture grants access.
-  /** Whether the last press was a touch (or pen): long-press menus are suppressed only for those. */
-  #lastPointerTouch = false
 
   #onPointerDown = (event: PointerEvent): void => {
     this.#lastPointerTouch = event.pointerType !== 'mouse'
@@ -1386,11 +1074,6 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #onContextMenu = (event: MouseEvent): void => {
     if (this.state === 'ready' && this.#lastPointerTouch)
       event.preventDefault()
-  }
-
-  #onClick = (): void => {
-    if (this.#unsubscribeGyro && needsGyroPermission())
-      void requestGyroPermission()
   }
 }
 

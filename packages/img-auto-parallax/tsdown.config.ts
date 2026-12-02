@@ -7,6 +7,7 @@ export default defineConfig({
   entry: [
     'src/index.ts',
     'src/define.ts',
+    'src/primitives.ts',
     'src/types.ts',
     'src/internal.ts',
   ],
