@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "img-auto-parallax": ["../packages/img-auto-parallax/src/index.ts"],
+      "img-auto-parallax/primitives": ["../packages/img-auto-parallax/src/primitives.ts"]
+    },
+    "types": ["@webgpu/types", "vgpu/client", "vite/client", "node"]
+  },
+  "include": ["*.ts", "src/**/*.ts", "../packages/img-auto-parallax/src"]
+}

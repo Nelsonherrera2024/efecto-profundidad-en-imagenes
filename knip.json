@@ -12,6 +12,11 @@
         "@iconify-json/uil"
       ]
     },
+    "labs": {
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
     "packages/img-auto-parallax": {
       "project": [
         "src/**/*.ts"

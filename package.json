@@ -9,6 +9,7 @@
     "dev": "pnpm -C docs dev",
     "docs:build": "pnpm -C docs build",
     "knip": "knip",
+    "labs": "pnpm -C labs dev",
     "lint": "eslint --cache",
     "release": "bumpp -r",
     "test": "vitest",
