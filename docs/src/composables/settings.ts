@@ -57,6 +57,8 @@ const DEMO = {
 const PLAYGROUND_DEFAULTS: Readonly<Settings> = {
   ...LIBRARY_DEFAULTS,
   ...DEMO,
+  // Make the depth map again on every change, so the timing shown is fresh.
+  reuseDepth: false,
 }
 
 /** The playground's settings, bound to its own <img-auto-parallax> only. */
