@@ -543,6 +543,9 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
           warnFocusRename(name)
         this.#motion.configure({ focusBlur: this.focusBlur })
         break
+      case 'focus-depth':
+        this.#motion.configure({ focusDepth: this.focusDepth })
+        break
       case 'focus-blur':
         this.#motion.configure({ focusBlur: this.focusBlur })
         break
@@ -601,6 +604,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       invert: this.invert,
       idle: this.idle,
       smoothing: this.smoothing,
+      focusDepth: this.focusDepth,
       focusBlur: this.focusBlur,
       focusBlurOn: this.focusBlurOn,
     })

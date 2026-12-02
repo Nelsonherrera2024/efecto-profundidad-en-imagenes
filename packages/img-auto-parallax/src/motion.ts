@@ -19,6 +19,7 @@ export interface ParallaxMotionOptions {
   invert?: boolean
   idle?: ParallaxIdle
   smoothing?: number
+  focusDepth?: number
   focusBlur?: number
   focusBlurOn?: ParallaxFocusBlurOn
   /** Whether the controlled element is currently visible (default `true`). */
@@ -96,6 +97,7 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
   let invert = initial.invert ?? false
   let idle: ParallaxIdle = initial.idle ?? 'none'
   let smoothing = initial.smoothing ?? 150
+  let focusDepth = initial.focusDepth
   let focusBlur = initial.focusBlur ?? 0
   let focusBlurOn: ParallaxFocusBlurOn = initial.focusBlurOn ?? 'always'
   let visible = initial.visible ?? true
@@ -109,6 +111,14 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
   let unsubscribeScroll: (() => void) | undefined
   let hoverInside = false
   let focusUv: [number, number] | null = null
+  let focusDirty = false
+
+  function setFocusUv(next: [number, number] | null): void {
+    if (focusUv?.[0] === next?.[0] && focusUv?.[1] === next?.[1])
+      return
+    focusUv = next
+    focusDirty = true
+  }
 
   const pointer: [number, number] = [0, 0]
   const target: [number, number] = [0, 0]
@@ -223,7 +233,13 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
     if (!rect?.width || !rect.height)
       return
     const hoverTarget = resolvedTrigger().hoverTarget
+    const u = (point.x - rect.left) / rect.width
+    const v = (point.y - rect.top) / rect.height
+    const nextFocusUv: [number, number] | null = u >= 0 && u <= 1 && v >= 0 && v <= 1
+      ? [u, v]
+      : null
     if (hoverTarget === 'document') {
+      setFocusUv(nextFocusUv)
       steer(
         (point.x - (rect.left + rect.width / 2)) / Math.max(1, innerWidth / 2),
         (point.y - (rect.top + rect.height / 2)) / Math.max(1, innerHeight / 2),
@@ -244,13 +260,9 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
         return
       }
       hoverInside = true
+      setFocusUv(nextFocusUv)
       steer(tu * 2 - 1, tv * 2 - 1, 'hover')
     }
-    const u = (point.x - rect.left) / rect.width
-    const v = (point.y - rect.top) / rect.height
-    focusUv = u >= 0 && u <= 1 && v >= 0 && v <= 1
-      ? [u, v]
-      : null
   }
 
   function onPointerMove(event: PointerEvent): void {
@@ -263,8 +275,8 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
       return
     const u = (event.clientX - rect.left) / rect.width
     const v = (event.clientY - rect.top) / rect.height
+    setFocusUv([u, v])
     steer(u * 2 - 1, v * 2 - 1, 'hover')
-    focusUv = [u, v]
   }
 
   function onPointerLeave(event: PointerEvent): void {
@@ -402,8 +414,16 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
         idle = options.idle
       if ('smoothing' in options && options.smoothing !== undefined)
         smoothing = options.smoothing
-      if ('focusBlur' in options && options.focusBlur !== undefined)
+      if ('focusDepth' in options && options.focusDepth !== undefined && options.focusDepth !== focusDepth) {
+        if (focusDepth !== undefined)
+          focusDirty = true
+        focusDepth = options.focusDepth
+      }
+      if ('focusBlur' in options && options.focusBlur !== undefined) {
         focusBlur = options.focusBlur
+        if (focusBlur <= 0)
+          settleUntil = 0
+      }
       if ('focusBlurOn' in options && options.focusBlurOn !== undefined)
         focusBlurOn = options.focusBlurOn
       if ('visible' in options && options.visible !== undefined)
@@ -449,6 +469,7 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
         ? 0
         : 1
       settleUntil = 0
+      focusDirty = false
       lastTick = undefined
     },
 
@@ -510,10 +531,12 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
         }
       }
 
-      if (moving && focusBlur > 0)
+      const blurring = focusBlur > 0 && (blur > 0 || blurGoal > 0)
+      if ((moving || focusDirty) && blurring)
         settleUntil = now + 800
+      focusDirty = false
 
-      const active = moving || swaying || now <= settleUntil
+      const active = moving || swaying || (blurring && now < settleUntil)
       lastTick = active ? now : undefined
 
       return {

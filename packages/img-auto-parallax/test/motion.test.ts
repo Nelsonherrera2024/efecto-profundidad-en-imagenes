@@ -116,4 +116,76 @@ describe('createParallaxMotion', () => {
     motion.dispose()
     el.remove()
   })
+
+  it('keeps frames active while GPU focus pull settles after focusDepth changes', () => {
+    const motion = createParallaxMotion({
+      trigger: 'manual',
+      focusDepth: 0,
+      focusBlur: 0.8,
+      focusBlurOn: 'always',
+    })
+    expect(motion.step(0).active).toBe(false)
+
+    motion.configure({ focusDepth: 1 })
+    expect(motion.step(100).active).toBe(true)
+    expect(motion.step(899).active).toBe(true)
+    expect(motion.step(900).active).toBe(false)
+
+    // No focus pull needed while blur is off or gated out by hover.
+    motion.configure({ focusBlur: 0 })
+    motion.configure({ focusDepth: 0.2 })
+    expect(motion.step(1000).active).toBe(false)
+
+    motion.configure({ focusBlur: 0.8, focusBlurOn: 'hover' })
+    motion.snapBlur(0)
+    motion.configure({ focusDepth: 0.6 })
+    expect(motion.step(1100).active).toBe(false)
+  })
+
+  it('keeps frames active when hover moves focusPoint with multiplier locked to 0', () => {
+    const el = document.createElement('div')
+    el.getBoundingClientRect = () => ({
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 100,
+      right: 200,
+      bottom: 100,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    document.body.append(el)
+
+    const motion = createParallaxMotion({
+      element: el,
+      trigger: 'hover',
+      multiplier: 0,
+      focusBlur: 0.8,
+      smoothing: 0,
+    })
+    motion.connect()
+
+    el.dispatchEvent(new PointerEvent('pointermove', { clientX: 20, clientY: 50, pointerType: 'mouse' }))
+    // Advance until follow easing and initial focus settle finish.
+    let now = 0
+    for (let i = 0; i < 200; i++) {
+      now += 20
+      if (!motion.step(now).active)
+        break
+    }
+    expect(motion.step(now + 20).active).toBe(false)
+
+    // Moving to a new spot changes focusPoint even though pointer stays [0, 0].
+    el.dispatchEvent(new PointerEvent('pointermove', { clientX: 160, clientY: 50, pointerType: 'mouse' }))
+    const moved = motion.step(now + 40)
+    expect(moved.pointer).toEqual([0, 0])
+    expect(moved.focusPoint[0]).toBeCloseTo(0.8)
+    expect(moved.active).toBe(true)
+    expect(motion.step(now + 839).active).toBe(true)
+    expect(motion.step(now + 840).active).toBe(false)
+
+    motion.dispose()
+    el.remove()
+  })
 })
