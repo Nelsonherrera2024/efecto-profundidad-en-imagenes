@@ -37,7 +37,7 @@ import {
 configure({ model: 'fastdepth' })
 defineImgAutoParallax('depth-img')` }
 
-templates['step.use'] = { lang: 'html', code: `<!-- sizes like an image; your CSS wins -->
+templates['step.use'] = { lang: 'html', code: `<!-- sizes like a normal <img> and respects your CSS -->
 <img-auto-parallax
   src="/photo.jpg"
   alt="A mountain lake"
@@ -54,18 +54,18 @@ export default defineConfig({
 
 templates['step.precompile'] = {
   lang: 'html',
-  code: `<!-- optional: point at a depth map made at build time, and no model loads -->
+  code: `<!-- optional: pass a build-time depth map to skip loading a model -->
 <img-auto-parallax src="/sheep.jpg" src-depth="/sheep.depth.png"></img-auto-parallax>`,
 }
 
 templates.cdn = {
   lang: 'html',
-  code: `<!-- no install, no bundler: one prebundled script -->
+  code: `<!-- single prebundled script, no bundler required -->
 <script type="module" src="https://cdn.jsdelivr.net/npm/img-auto-parallax-cdn@0.1/dist/define.mjs"></script>
 
 <img-auto-parallax src="/photo.jpg" alt="A mountain lake"></img-auto-parallax>
 
-<!-- or configure first: the same API, from dist/index.mjs -->
+<!-- or configure options first using dist/index.mjs -->
 <script type="module">
   import { configure, defineImgAutoParallax } from 'https://cdn.jsdelivr.net/npm/img-auto-parallax-cdn@0.1/dist/index.mjs'
 
@@ -95,10 +95,10 @@ export default defineConfig({
 
 templates['precompile.cli'] = {
   lang: 'bash',
-  code: `# photo.jpg -> photo.depth.png, skipping images that have not changed
+  code: `# generate photo.depth.png next to photo.jpg, skipping unchanged files
 npx img-auto-parallax-build precompute "public/images/*.jpg"
 
-# options
+# with options
 npx img-auto-parallax-build precompute "src/**/*.png" \\
   --model fastdepth --resolution 392 --suffix .depth.png --force`,
 }
@@ -108,11 +108,11 @@ templates['precompile.node'] = {
   code: `import { readFile, writeFile } from 'node:fs/promises'
 import { generateDepthMap, precompute } from 'img-auto-parallax-build'
 
-// one image: JPEG or PNG bytes in, a grayscale PNG out
+// single image: convert JPEG or PNG bytes to a grayscale PNG
 const map = await generateDepthMap(await readFile('photo.jpg'), { resolution: 518 })
-await writeFile('photo.depth.png', map.png) // map.width × map.height
+await writeFile('photo.depth.png', map.png) // map.width x map.height
 
-// many images, cached by content, model and resolution
+// batch process images, cached by content, model, and resolution
 const { generated, cached } = await precompute('public/images/*.jpg', {
   onProgress: ({ output, status }) => console.log(status, output),
 })`,
@@ -129,14 +129,14 @@ templates['precompile.html'] = {
 
 templates['perf.headers'] = {
   lang: 'bash',
-  code: `# _headers (Netlify, Cloudflare Pages); the same header works anywhere.
-# Bundlers emit models and wasm under hashed names: safe to keep forever.
+  code: `# _headers for Netlify or Cloudflare Pages (the same header works on any host).
+# Bundlers emit hashed filenames for models and wasm, so immutable caching is safe.
 /assets/*.onnx
   Cache-Control: public, max-age=31536000, immutable
 /assets/*.wasm
   Cache-Control: public, max-age=31536000, immutable
 
-# precompiled maps change with their photo: revalidate
+# precompiled maps change with their photo, so revalidate them
 /images/*.depth.png
   Cache-Control: public, max-age=86400, must-revalidate`,
 }
@@ -147,24 +147,24 @@ configure({
   // keep downloaded models across visits
   // 'cache-api' | 'indexeddb' | 'none'
   cacheModel: 'cache-api',
-  // keep estimated depth maps: later visits skip the model
+  // keep estimated depth maps so repeat visits skip the model
   // 'session' (sessionStorage) | 'indexeddb' | 'none'
   cacheDepthMap: 'indexeddb',
 })
 
-// wipe everything stored, e.g. from a settings page
+// clear all cached models and depth maps
 await clearCache()` }
 
 templates['perf.attributes'] = {
   lang: 'html',
-  code: `<!-- per image, overriding configure() -->
+  code: `<!-- override configure() for a single image -->
 <img-auto-parallax
   src="/uploads/avatar.jpg"
   cache-model="indexeddb"
   cache-depth-map="session"
 ></img-auto-parallax>
 
-<!-- opt one image out of a global default -->
+<!-- disable caching for a single image -->
 <img-auto-parallax
   src="/live/frame.jpg"
   cache-depth-map="none"
@@ -185,21 +185,21 @@ configure({
 
 // start loading before any image is visible
 preload()
-// true once depth works on this device
+// resolves to true when WebGPU depth works on this device
 await isSupported()` }
 
-templates.multiplier = { lang: 'html', code: `<!-- attributes are strings: a number or "x y" -->
+templates.multiplier = { lang: 'html', code: `<!-- pass a single number or an "x y" pair -->
 <img-auto-parallax multiplier="0 1">
 </img-auto-parallax>
 
-<!-- JSON: single quotes outside, strict inside -->
+<!-- or strict JSON inside single quotes -->
 <img-auto-parallax
   id="photo"
   multiplier='{"x": -1, "gyro": {"y": 2}}'
 ></img-auto-parallax>
 
 <script type="module">
-  // or set the property: an object, no JSON
+  // or assign a plain object to the JS property
   const image = document.getElementById('photo')
   image.multiplier = { x: -1, gyro: { y: 2 } }
 </script>` }
@@ -207,16 +207,16 @@ templates.multiplier = { lang: 'html', code: `<!-- attributes are strings: a num
 templates.styling = { lang: 'css', code: `img-auto-parallax {
   width: 100%;
   aspect-ratio: 4 / 3;
-  /* fill · contain · cover, like <img> */
+  /* fill, contain, or cover, like <img> */
   object-fit: cover;
   border-radius: 12px;
 }
 
-/* the fallback <img>, and the parallax layer */
+/* fallback <img> and parallax canvas */
 img-auto-parallax::part(img) {}
 img-auto-parallax::part(canvas) {}
 
-/* the smoothed pointer, −1…1, for your own effects */
+/* smoothed pointer values from -1 to 1 */
 img-auto-parallax[data-active] {
   rotate: y calc(var(--img-auto-parallax-x) * 4deg);
 }` }
@@ -225,12 +225,12 @@ templates.gyro = {
   lang: 'ts',
   code: `import { getGyroPermission, requestGyroPermission } from 'img-auto-parallax'
 
-// 'prompt' on iOS Safari: ask from a tap, or iOS refuses
+// iOS Safari returns 'prompt' and requires calling this from a user gesture
 if (getGyroPermission() === 'prompt') {
   button.onclick = async () => {
     const result = await requestGyroPermission() // 'granted' | 'denied'
     if (result === 'granted')
-      button.remove() // images follow the tilt from now on
+      button.remove() // images now respond to device tilt
   }
 }`,
 }
@@ -257,8 +257,8 @@ templates['lock-screen'] = {
 
 <script type="module">
   import 'img-auto-parallax/define'
-  // Same box, same trigger: both layers follow the pointer anywhere
-  // on the page, or the phone's tilt, each at its own depth.
+  // Both layers share the same box and trigger, so they follow pointer
+  // movement or device tilt together at their own depths.
 </script>`,
 }
 

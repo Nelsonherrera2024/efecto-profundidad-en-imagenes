@@ -41,28 +41,28 @@ const layers = [
     step: '01',
     title: 'image',
     meta: '<img>',
-    text: 'A plain <img>, rendered first. It is what you see until depth is ready, and what stays without WebGPU.',
+    text: 'A plain <img> renders first. You see it while depth loads, and it stays in place if WebGPU is unavailable.',
     props: null,
   },
   {
     step: '02',
     title: 'depth map',
     meta: 'view="depth"',
-    text: 'A depth model estimates how near every pixel is, on your GPU. The result never leaves it.',
+    text: 'A depth model runs on your GPU to estimate how close each pixel is. The depth texture stays on the GPU.',
     props: { view: 'depth' },
   },
   {
     step: '03',
     title: 'parallax',
     meta: 'strength · focus-depth',
-    text: 'A shader marches the depth layers from near to far, so the foreground slides over what is behind it as you move.',
+    text: 'A shader steps through depth layers from near to far so the foreground shifts over the background as you move.',
     props: {},
   },
   {
     step: '04',
     title: 'focus',
     meta: 'focus-blur',
-    text: 'Optional depth of field: whatever is under the pointer stays sharp, and the rest blurs by distance.',
+    text: 'Optional depth of field keeps whatever is under the pointer sharp and blurs everything else by distance.',
     // Keep the blur visible at rest: this row exists to show it.
     props: { 'focus-blur': 0.9, 'focus-blur-on': 'always' },
   },
@@ -107,35 +107,35 @@ const steps = [
 ] as const
 
 const attributes = [
-  ['disabled', 'false', 'Behave exactly like a plain <img>: no model, no GPU work.'],
-  ['src-depth', '—', 'A precompiled depth map (grayscale, near is bright), e.g. from `img-auto-parallax-build precompute`. When set, no model or ONNX Runtime is loaded at all.'],
-  ['model', 'depth-anything', '`depth-anything` (bundled), `midas` (64 MB, on demand), `fastdepth` (5 MB, bundled), or a registerModel() name.'],
-  ['strength', '0.03', 'Maximum displacement, as a fraction of the image height (0–0.3).'],
-  ['focus-depth', '0.5', 'Which depth stays still: 0 = background, 1 = foreground.'],
-  ['focus-blur', '0', 'Depth of field (0–1): how strongly depths away from the focus blur. Focus pulls to whatever is under the pointer, and falls back to `focus-depth` at rest. Replaces `defocus` (deprecated).'],
-  ['focus-blur-on', 'always', 'When the blur shows: `always`, or `hover`: only while a pointer is over the image, sharp otherwise. Replaces `refocus` (deprecated; `refocus` is `focus-blur-on="hover"`).'],
-  ['trigger', 'auto', '`hover` (the pointer), `gyro` (device tilt), `scroll` (scrolling), `manual` (only setPointer()), or `auto`: gyro on touch, hover elsewhere. Combine with spaces, e.g. `hover gyro scroll`. Deprecated: `self-hover` (now `hover`), `page-hover` (`hover` with `trigger-hover-target="document"`), `both` (`hover gyro`).'],
-  ['trigger-target', 'self', 'What `hover` and `scroll` follow. `self`: the pointer over this image, and where it sits in the viewport. `document`: the pointer anywhere on the page (every image leans toward it), and how far the page has scrolled. A selector such as `#hero`: the pointer over that element, and where it sits in the viewport (say, the section a sticky image is pinned in).'],
-  ['trigger-hover-target', '—', 'What `hover` follows, overriding `trigger-target`.'],
-  ['trigger-scroll-target', '—', 'What `scroll` follows, overriding `trigger-target`.'],
-  ['idle', 'none', '`sway` drifts gently while nobody interacts.'],
-  ['smoothing', '150', 'Easing time constant in ms. 0 follows the input immediately.'],
-  ['multiplier', '1', 'Scale the motion: a number (`-1` reverses it, `0` stops it), `x y` per axis (`0 1` keeps it vertical), or JSON with overrides per input source (`hover`, `gyro`, `scroll`, `sway`, `manual`), e.g. `multiplier=\'{"x": -1, "gyro": {"y": 2}}\'` (single-quote the attribute, strict JSON; invalid means 1). The property takes the object itself: Vue, Svelte 5, React 19 and Lit (`.multiplier`) pass it as-is; in React 18 use `JSON.stringify` or a ref. See multiplier.html below.'],
-  ['invert', 'false', 'Deprecated: use `multiplier="-1"`, or `multiplier="-1 1"` for one axis.'],
-  ['resolution', '518', 'Long side of the model input in px. Higher is sharper and slower.'],
-  ['cache-model', 'configure()', 'Where the model this image downloads is kept across visits: `cache-api` (Cache API), `indexeddb`, or `none` (only the HTTP cache). Overrides `configure({ cacheModel })`.'],
-  ['cache-depth-map', 'configure()', 'Where this image\'s estimated depth map is kept across visits: `session` (sessionStorage), `indexeddb`, or `none`. A stored map needs no model at all. Overrides `configure({ cacheDepthMap })`.'],
-  ['view', 'image', '`depth` shows the depth map (near is bright), still with parallax.'],
+  ['disabled', 'false', 'Renders as a plain `<img>` with no model download and no GPU work.'],
+  ['src-depth', '—', 'URL of a precompiled grayscale depth map where brighter pixels are closer, such as one generated by `img-auto-parallax-build precompute`. Skips loading the model and ONNX Runtime.'],
+  ['model', 'depth-anything', 'Depth model to run: `depth-anything`, `fastdepth`, `midas`, or a name registered with `registerModel()`. `depth-anything` and `fastdepth` are bundled; `midas` is 64 MB and downloads on demand.'],
+  ['strength', '0.03', 'Maximum parallax shift as a fraction of the image height, from 0 to 0.3.'],
+  ['focus-depth', '0.5', 'Depth plane that stays stationary, from 0 for the background to 1 for the foreground.'],
+  ['focus-blur', '0', 'Depth-of-field blur amount from 0 to 1. Focus tracks the depth under the pointer and returns to `focus-depth` at rest. Replaces the deprecated `defocus` attribute.'],
+  ['focus-blur-on', 'always', 'Sets when blur is active. Use `always` to keep blur on continuously, or `hover` to apply it only while a pointer is over the image. Replaces the deprecated `refocus` attribute, which maps to `focus-blur-on="hover"`.'],
+  ['trigger', 'auto', 'Input sources that drive motion: `hover` for pointer movement, `gyro` for device tilt, `scroll` for scrolling, `manual` for `setPointer()` only, or `auto` for gyro on touch devices and hover elsewhere. Combine multiple values with spaces, such as `hover gyro scroll`. The deprecated values `self-hover` (`hover`), `page-hover` (`hover` with `trigger-hover-target="document"`), and `both` (`hover gyro`) still work with a warning.'],
+  ['trigger-target', 'self', 'Element tracked by `hover` and `scroll`. `self` tracks this image, `document` tracks the pointer anywhere on the page and overall page scroll, and a CSS selector such as `#hero` tracks that element instead.'],
+  ['trigger-hover-target', '—', 'Overrides `trigger-target` for `hover` input.'],
+  ['trigger-scroll-target', '—', 'Overrides `trigger-target` for `scroll` input.'],
+  ['idle', 'none', 'Set to `sway` to drift gently while there is no user input.'],
+  ['smoothing', '150', 'Easing time constant in milliseconds. Set to 0 to follow input immediately.'],
+  ['multiplier', '1', 'Scales motion globally, per axis, or per input source. Pass a number such as `-1` to reverse or `0` to stop, an `x y` pair such as `0 1` for per-axis scaling, or a single-quoted JSON object such as `multiplier=\'{"x": -1, "gyro": {"y": 2}}\'` with overrides for `hover`, `gyro`, `scroll`, `sway`, and `manual`. Invalid values fall back to 1. The JS property also accepts a plain object directly in Vue, Svelte 5, React 19, and Lit (`.multiplier`); in React 18, pass `JSON.stringify` or use a ref. See `multiplier.html` below.'],
+  ['invert', 'false', 'Deprecated. Use `multiplier="-1"`, or `multiplier="-1 1"` to flip a single axis.'],
+  ['resolution', '518', 'Long side of the model input in pixels. Higher values produce sharper depth edges but run slower.'],
+  ['cache-model', 'configure()', 'Storage for the downloaded model across visits: `cache-api`, `indexeddb`, or `none` to rely only on the HTTP cache. Overrides `configure({ cacheModel })`.'],
+  ['cache-depth-map', 'configure()', 'Storage for the estimated depth map across visits: `session` for sessionStorage, `indexeddb`, or `none`. A cached map skips loading the model on later visits. Overrides `configure({ cacheDepthMap })`.'],
+  ['view', 'image', 'Set to `depth` to display the grayscale depth map (brighter is closer) with parallax instead of the photo.'],
 ] as const
 
 const members = [
-  ['setPointer(x, y)', 'Steer it yourself, x and y in −1…1. setPointer(null) releases control.'],
-  ['refresh()', 'Re-run depth estimation for the current image, also bypassing (and replacing) a stored depth map. Otherwise depth is estimated once per image and shared by every element showing it.'],
-  ['state', 'static · loading · ready · unsupported · error, reflected as data-state.'],
-  ['stats', 'A snapshot of live numbers: `depthSource` (`model`, `precompiled`, `stored` or `shared`), `depthTime` (ms to make the depth map, GPU work included) and `frames` (drawn so far; sample twice for a frame rate).'],
-  ['parallax-ready', 'Event: depth is ready and the effect is live.'],
-  ['parallax-error', 'Event: fell back to a static image; detail is { state, error }.'],
-  ['load / error', 'Events re-dispatched from the inner <img>.'],
+  ['setPointer(x, y)', 'Steers the effect manually with `x` and `y` from -1 to 1. Pass `null` to release manual control.'],
+  ['refresh()', 'Re-runs depth estimation for the current image and replaces any cached depth map. Otherwise depth is computed once per image and shared across elements using it.'],
+  ['state', 'Current lifecycle state: `static`, `loading`, `ready`, `unsupported`, or `error`. Reflected on the `data-state` attribute.'],
+  ['stats', 'Live metrics snapshot with `depthSource` (`model`, `precompiled`, `stored`, or `shared`), `depthTime` in milliseconds including GPU work, and `frames` drawn so far. Sample `frames` twice to measure frame rate.'],
+  ['parallax-ready', 'Dispatched when depth is ready and the parallax effect starts.'],
+  ['parallax-error', 'Dispatched when the element falls back to a static image. `event.detail` contains `{ state, error }`.'],
+  ['load / error', 'Re-dispatched from the inner `<img>`.'],
 ] as const
 
 function inline(text: string): string {
@@ -305,14 +305,14 @@ const precompile = {
 }
 
 const precompileOptions = [
-  ['include', '—', 'Glob(s) relative to the Vite root (plugin) or `cwd` (Node); positional arguments on the CLI. JPEG and PNG.'],
-  ['model', 'depth-anything', '`depth-anything`, `midas`, `fastdepth`, a registered name or a spec. Inference runs on the CPU.'],
-  ['resolution', '518', 'Long side of the model input in px, or `full` for the image size; `full` is about 60× slower and usually softer.'],
-  ['mapSize', 'model', '`model` writes the model\'s own output (~518 px, a few dozen KB); the browser upsamples it along the photo\'s edges just as it does live, so it looks the same. `full` writes it 1:1 with the photo (several times larger), to inspect or retouch. `--map-size` on the CLI.'],
-  ['levels', '128', 'Gray levels in the map (2–256). Fewer compress better; the upsampling smooths the steps, and 128 stays within 2/255 of full precision. `256` keeps it.'],
-  ['suffix', '.depth.png', 'Replaces the image extension: `sheep.jpg` → `sheep.depth.png`, written next to it.'],
-  ['force', 'false', 'Regenerate even when an image is unchanged.'],
-  ['cacheFile', 'node_modules/.cache/…', 'Where the manifest of content hashes, model and resolution lives (plugin and Node only).'],
+  ['include', '—', 'One or more globs for JPEG and PNG files, relative to the Vite root in the plugin or `cwd` in Node. Passed as positional arguments in the CLI.'],
+  ['model', 'depth-anything', '`depth-anything`, `midas`, `fastdepth`, a registered model name, or a model spec. Build-time inference runs on the CPU.'],
+  ['resolution', '518', 'Long side of the model input in pixels, or `full` for the original image size. Using `full` is about 60x slower and usually produces softer depth edges.'],
+  ['mapSize', 'model', '`model` writes the raw model output at around 518 px, keeping files to a few dozen KB while the browser upsamples them along the photo\'s edges. `full` writes a 1:1 image for inspection or manual editing, at several times the file size. Use `--map-size` in the CLI.'],
+  ['levels', '128', 'Number of gray levels in the output PNG, from 2 to 256. Fewer levels compress smaller, and upsampling smooths the steps. The default of 128 stays within 2/255 of full precision; use `256` to keep all levels.'],
+  ['suffix', '.depth.png', 'Output filename suffix that replaces the image extension, writing `sheep.depth.png` next to `sheep.jpg`.'],
+  ['force', 'false', 'Regenerate depth maps even when the source image has not changed.'],
+  ['cacheFile', 'node_modules/.cache/…', 'Path to the cache manifest that tracks content hashes, model, and resolution. Applies to the Vite plugin and Node API.'],
 ] as const
 
 const perf = {
@@ -334,7 +334,7 @@ const multiplierCode = code('multiplier')
       <a href="#" class="text-[22px] text-[var(--strong)] leading-none font-serif">img-auto-parallax</a>
       <div class="text-sm muted gap-5 hidden items-center md:flex">
         <a href="#playground" class="transition hover:text-[var(--text)]">Playground</a>
-        <a href="#breakdown" class="transition hover:text-[var(--text)]">How it Works</a>
+        <a href="#breakdown" class="transition hover:text-[var(--text)]">How it works</a>
         <a href="#usage" class="transition hover:text-[var(--text)]">Installation</a>
         <a href="#api" class="transition hover:text-[var(--text)]">API</a>
         <a href="#examples" class="transition hover:text-[var(--text)]">Examples</a>
@@ -455,7 +455,7 @@ const multiplierCode = code('multiplier')
           Breakdown
         </h2>
         <p class="subheading mt-4">
-          One tag stacks four layers. Each falls back to the one before it, down to a plain image.
+          One element builds the effect in four layers. If a step cannot run, it falls back to the one before it, down to a plain image.
         </p>
       </div>
       <ol class="panel m-0 p-0 list-none">
@@ -504,7 +504,7 @@ const multiplierCode = code('multiplier')
           Pulled apart
         </h2>
         <p class="subheading mt-4">
-          The depth map sorts every pixel from near to far. Cut into five slices and spread out, you can see how a flat photo becomes a stack.
+          The depth map orders every pixel from near to far. Cutting the photo into five slices and spreading them apart shows how a flat image becomes a stack.
         </p>
       </div>
       <LayerStack />
@@ -514,10 +514,10 @@ const multiplierCode = code('multiplier')
     <section id="depth-effect" class="container-page py-24 md:py-32">
       <div class="mb-16 text-center">
         <h2 class="heading">
-          Depth effect, like your lock screen.
+          Depth effect, like your lock screen
         </h2>
         <p class="subheading mt-4">
-          Put anything between a photo and its own foreground. Two copies of one image and a clock, nothing else.
+          Place any HTML between a photo and its foreground. This demo uses two copies of the same image with a clock in between.
         </p>
       </div>
       <DepthEffect />
@@ -530,7 +530,7 @@ const multiplierCode = code('multiplier')
           Installation
         </h2>
         <p class="subheading mt-4">
-          No model server, no API keys. Depth Anything V2 and FastDepth ship inside the package and run in the browser, or precompile depth maps at build time and skip the model entirely.
+          Depth Anything V2 and FastDepth ship inside the package and run locally in the browser, with no model server or API keys. You can also precompile depth maps at build time and skip loading a model.
         </p>
       </div>
       <ol class="m-0 p-0 list-none gap-8 grid">
@@ -551,7 +551,7 @@ const multiplierCode = code('multiplier')
             From a CDN
           </h3>
           <p class="subheading mt-4">
-            No install and no bundler: <code>img-auto-parallax-cdn</code> is the same library prebundled, so one script tag gives a plain HTML page the element, models included.
+            <code>img-auto-parallax-cdn</code> is a prebundled build of the library for plain HTML pages. Add one script tag with no package install or bundler.
           </p>
         </div>
         <div class="gap-3 grid md:gap-8 md:grid-cols-[220px_minmax(0,1fr)]">
@@ -563,8 +563,8 @@ const multiplierCode = code('multiplier')
           <div class="gap-3 grid">
             <CodeBlock filename="index.html" line-numbers :code="cdn" />
             <p class="text-sm muted leading-relaxed m-0">
-              vgpu and ONNX Runtime are bundled in. The models and ONNX Runtime's wasm sit next to the scripts on the CDN and download only when an image needs depth; with <code>src-depth</code>, never.
-              Use the full <code>dist/</code> path, so the files can find each other, and pin an exact version in production. Loading <code>index.mjs</code> and <code>define.mjs</code> from the same version shares one runtime.
+              The bundle includes vgpu and ONNX Runtime. Model weights and WebAssembly files sit next to the scripts on the CDN and download only when an image needs depth estimation. Images with <code>src-depth</code> never download them.
+              Keep the full <code>dist/</code> path in the URL so the scripts resolve relative assets properly, and pin an exact version in production. Importing <code>index.mjs</code> and <code>define.mjs</code> from the same version shares one runtime.
             </p>
           </div>
         </div>
@@ -577,7 +577,7 @@ const multiplierCode = code('multiplier')
             Precompiled depth maps
           </h3>
           <p class="subheading mt-4">
-            Run the model once at build time instead of in every visitor's browser. Pages then load only the photo and a small PNG, with no model, ONNX Runtime or wasm. The build tools ship separately: <code>pnpm add -D img-auto-parallax-build</code>.
+            Run the depth model once during your build instead of in every visitor's browser. Pages then load the photo and a small grayscale PNG without downloading the model, ONNX Runtime, or WebAssembly. Install the build tools separately with <code>pnpm add -D img-auto-parallax-build</code>.
           </p>
         </div>
 
@@ -586,13 +586,13 @@ const multiplierCode = code('multiplier')
             <div class="gap-1 grid content-start md:pt-2">
               <span class="label">how it works</span>
               <span class="text-[17px]">src-depth</span>
-              <span class="text-sm muted">grayscale PNG, near is bright, any size</span>
+              <span class="text-sm muted">grayscale PNG, brighter is closer, any size</span>
             </div>
             <div class="gap-3 grid">
               <CodeBlock filename="index.html" line-numbers :code="precompile.html" />
               <p class="text-sm muted leading-relaxed m-0">
-                With <code>src-depth</code> set, the element skips the model entirely; everything else (parallax, <code>focus-blur</code>, <code>view="depth"</code>, layers) works the same.
-                Maps from <code>precompute</code> stay at the model's resolution, a few dozen KB; the GPU upsamples them with depth edges snapped to the photo's edges, exactly as it does for a live estimate. A map 1:1 with the photo (<code>mapSize: 'full'</code>) is used as is. <code>model</code> and <code>resolution</code> no longer apply; images without a map keep using the model.
+                When <code>src-depth</code> is set, the element skips the model, while parallax, <code>focus-blur</code>, <code>view="depth"</code>, and layers work the same way.
+                Maps generated by <code>precompute</code> stay at the model's resolution, usually a few dozen KB, and the GPU upsamples them along the photo's edges just like a live estimate. A full-resolution map from <code>mapSize: 'full'</code> is used without upsampling. The <code>model</code> and <code>resolution</code> attributes are ignored on elements with <code>src-depth</code>, while other images on the page continue using the model.
               </p>
             </div>
           </div>
@@ -606,8 +606,8 @@ const multiplierCode = code('multiplier')
             <div class="gap-3 grid">
               <CodeBlock filename="vite.config.ts" line-numbers :code="precompile.vite" />
               <p class="text-sm muted leading-relaxed m-0">
-                Maps are written next to each image, so files in <code>public/</code> ship with the build. Unchanged images are skipped, so after the first run (about 4 s per image) starts are instant.
-                Generated maps are build output: add <code>*.depth.png</code> to <code>.gitignore</code>, or commit them to skip generation on CI.
+                The plugin writes each map next to its source image, so files in <code>public/</code> ship with the build. The first run takes about 4 seconds per image, and later runs skip unchanged files.
+                You can add <code>*.depth.png</code> to <code>.gitignore</code> to treat maps as build output, or commit them to avoid regenerating them in CI.
               </p>
             </div>
           </div>
@@ -658,7 +658,7 @@ const multiplierCode = code('multiplier')
             Performance best practices
           </h3>
           <p class="subheading mt-4">
-            A model is tens of MB and a live estimate takes a moment. Ship less, download it once, and estimate each photo only once.
+            Depth models are tens of megabytes, and running inference in the browser adds startup work. Precompile static images when you can, and cache models and maps for dynamic ones.
           </p>
         </div>
 
@@ -670,8 +670,8 @@ const multiplierCode = code('multiplier')
               <span class="text-sm muted">the biggest win</span>
             </div>
             <p class="muted text-[15px] leading-relaxed m-0 md:pt-2">
-              Photos you ship with the site (in <code>public/</code>, a CMS export, a static build) never change between visitors: <a href="#precompile" class="text-[var(--text)] underline underline-offset-3">precompile their depth maps</a> and set <code>src-depth</code>.
-              The page then loads a few dozen KB per photo instead of the model, ONNX Runtime and wasm, and the effect is ready as soon as the image is. Keep the live model for images you only know at runtime, like uploads.
+              Photos shipped with your site, such as assets in <code>public/</code> or a CMS export, are the same for every visitor. <a href="#precompile" class="text-[var(--text)] underline underline-offset-3">Precompile their depth maps</a> and pass them with <code>src-depth</code>.
+              Visitors then download a few dozen KB per photo instead of the model, ONNX Runtime, and WebAssembly, and the effect starts as soon as the image loads. Save the live model for runtime images such as user uploads.
             </p>
           </div>
 
@@ -684,8 +684,8 @@ const multiplierCode = code('multiplier')
             <div class="gap-3 grid">
               <CodeBlock filename="_headers" line-numbers :code="perf.headers" />
               <p class="text-sm muted leading-relaxed m-0">
-                The models are plain files fetched from your server, so the browser's HTTP cache does the rest once they carry a long <code>Cache-Control</code>. Bundlers such as Vite emit them under content-hashed names, so <code>immutable</code> is safe; serve un-hashed copies with a shorter <code>max-age</code>.
-                The CDN build gets long-lived caching when you pin an exact version. Browsers still evict large files from the HTTP cache under pressure, which is what the next option covers.
+                Models are static files fetched from your server, so a long <code>Cache-Control</code> header lets the browser reuse them across visits. Bundlers like Vite emit content-hashed filenames, where <code>immutable</code> is safe. For unhashed URLs, use a shorter <code>max-age</code>.
+                The CDN build also benefits from long caching when you pin an exact version. Because browsers can still evict large files from the HTTP cache, you can also store them explicitly in browser storage.
               </p>
             </div>
           </div>
@@ -699,8 +699,8 @@ const multiplierCode = code('multiplier')
             <div class="gap-3 grid">
               <CodeBlock filename="main.ts" line-numbers :code="perf.cache" />
               <p class="text-sm muted leading-relaxed m-0">
-                <code>cacheModel</code> keeps the downloaded model in the Cache API or IndexedDB, so later visits start without the network. Neither expires on its own; each model keeps one copy, and a new version (a new URL) replaces the old one. <code>cacheDepthMap</code> keeps each estimated depth map: on the next visit the image renders like a precompiled one and the model is not loaded at all.
-                <code>session</code> lasts until the tab closes and fits about a dozen maps (sessionStorage holds ~5 MB); <code>indexeddb</code> lasts until cleared. Maps are keyed by model, resolution and image URL, so give changed images a new URL (or call <code>refresh()</code>). Any storage failure (quota, private browsing) simply falls back to computing again.
+                <code>cacheModel</code> stores the downloaded model in the Cache API or IndexedDB so repeat visits skip the download. Entries stay until cleared, and each model keeps a single copy that updates whenever its URL changes.
+                <code>cacheDepthMap</code> stores each estimated depth map so repeat visits render like a precompiled image without loading the model. Use <code>session</code> to keep roughly a dozen maps in sessionStorage until the tab closes, or <code>indexeddb</code> to persist them until cleared. Maps are keyed by model, resolution, and image URL, so update the URL or call <code>refresh()</code> when an image changes. If storage is full or unavailable, the element falls back to running the model again.
               </p>
             </div>
           </div>
@@ -714,7 +714,7 @@ const multiplierCode = code('multiplier')
             <div class="gap-3 grid">
               <CodeBlock filename="index.html" line-numbers :code="perf.attributes" />
               <p class="text-sm muted leading-relaxed m-0">
-                Both options also work per image, and win over <code>configure()</code>; <code>none</code> opts an image out. Models are shared by every image, so <code>cache-model</code> applies when that image is the one that downloads it. <code>cache-depth-map</code> is ignored with <code>src-depth</code>, which is already precomputed.
+                Both options can be set per image as attributes to override <code>configure()</code>, and setting <code>none</code> disables caching for that image. Because all elements share one model instance, <code>cache-model</code> applies on the element that triggers the download. Elements with <code>src-depth</code> ignore <code>cache-depth-map</code>.
               </p>
             </div>
           </div>
@@ -726,12 +726,12 @@ const multiplierCode = code('multiplier')
     <section id="api" class="container-page py-28 md:py-36">
       <div class="mb-8 flex gap-4 items-end justify-between">
         <h2 class="text-3xl tracking-[-0.02em] font-normal m-0">
-          API Reference
+          API reference
         </h2>
       </div>
       <p class="muted text-[15px] leading-relaxed m-0 mb-6 max-w-[72ch]">
-        Every <code>&lt;img&gt;</code> attribute is forwarded (<code>src</code>, <code>srcset</code>, <code>sizes</code>, <code>alt</code>, <code>width</code>,
-        <code>height</code>, <code>loading</code>, <code>decoding</code>, <code>crossorigin</code>, <code>referrerpolicy</code>, <code>fetchpriority</code>), and <code>object-fit</code> / <code>object-position</code> work too. With <code>loading="lazy"</code>, depth waits for the browser to load the image. Same-origin images, or ones with <code>crossorigin</code>, are read from the page without a second download.
+        Standard <code>&lt;img&gt;</code> attributes are forwarded to the inner image, including <code>src</code>, <code>srcset</code>, <code>sizes</code>, <code>alt</code>, <code>width</code>,
+        <code>height</code>, <code>loading</code>, <code>decoding</code>, <code>crossorigin</code>, <code>referrerpolicy</code>, and <code>fetchpriority</code>. CSS <code>object-fit</code> and <code>object-position</code> work as expected. With <code>loading="lazy"</code>, depth estimation waits until the browser loads the image. Same-origin images and CORS-enabled images with <code>crossorigin</code> are read directly without a second fetch.
       </p>
 
       <div class="panel mb-4">
@@ -741,17 +741,17 @@ const multiplierCode = code('multiplier')
         <div class="px-3 py-3 gap-1 grid md:gap-4 md:grid-cols-[150px_minmax(0,1fr)]">
           <span class="text-[13px] text-[var(--strong)] font-mono">https</span>
           <span class="text-sm muted leading-relaxed">
-            WebGPU only exists in secure contexts: serve the page over <code>https://</code> (or <code>localhost</code> in development).
-            On plain <code>http://</code>, or without WebGPU, every image stays a plain <code>&lt;img&gt;</code>.
+            WebGPU requires a secure context, so serve the page over <code>https://</code> or use <code>localhost</code> in development.
+            Over plain <code>http://</code> or in browsers without WebGPU, every element renders as a plain <code>&lt;img&gt;</code>.
           </span>
         </div>
         <div class="px-3 py-3 border-t border-[var(--line-faint)] gap-1 grid md:gap-4 md:grid-cols-[150px_minmax(0,1fr)]">
           <span class="text-[13px] text-[var(--strong)] font-mono">gyro permission</span>
           <div class="gap-3 grid">
             <span class="text-sm muted leading-relaxed">
-              Some devices ask before sharing motion: iOS Safari needs a permission request from a user gesture, and motion events also require HTTPS.
-              Until it is granted, tilt does nothing and <code>auto</code> images stay still. A tap on an image asks automatically; or ask yourself with
-              <code>getGyroPermission()</code> (<code>'prompt' | 'granted' | 'denied' | 'not-required' | 'unavailable'</code>) and <code>requestGyroPermission()</code>, as the banner on this page does.
+              iOS Safari requires a permission prompt triggered by a user gesture before sharing device motion, and motion events also require HTTPS.
+              Until permission is granted, tilt input stays inactive. Tapping an image prompts automatically, or you can prompt from your own UI with
+              <code>getGyroPermission()</code> and <code>requestGyroPermission()</code>, as the banner on this page does. <code>getGyroPermission()</code> returns <code>'prompt' | 'granted' | 'denied' | 'not-required' | 'unavailable'</code>.
             </span>
             <CodeBlock filename="gyro.ts" line-numbers :code="gyroCode" />
           </div>

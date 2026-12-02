@@ -93,9 +93,9 @@ const snippet = computed(() => code('lock-screen', { cutoff: cutoff.value, time:
     <!-- how it is built -->
     <div class="gap-5 grid min-w-0 content-start">
       <ol class="muted text-[15px] leading-relaxed m-0 p-0 list-none gap-3 grid">
-        <li><span class="label label-strong mr-2">01</span>The photo with <code>layer="background"</code>: everything behind <code>cutoff</code>, with the subject filled in from around it, moving as one far plate.</li>
-        <li><span class="label label-strong mr-2">02</span>Your content, here the clock, stacked on top.</li>
-        <li><span class="label label-strong mr-2">03</span>The same photo again with <code>layer="foreground"</code>: only what is nearer than <code>cutoff</code> is drawn, as a nearer plate. It overlaps the clock and slides over the fill as you move. Need them in strict lockstep instead? Use <code>layer="flat"</code> for the plate.</li>
+        <li><span class="label label-strong mr-2">01</span>Render the photo with <code>layer="background"</code>. This draws everything behind <code>cutoff</code>, fills in the area behind the subject, and moves as a background layer.</li>
+        <li><span class="label label-strong mr-2">02</span>Place your content, such as the clock, on top of the background layer.</li>
+        <li><span class="label label-strong mr-2">03</span>Render the same photo again with <code>layer="foreground"</code>. Only pixels closer than <code>cutoff</code> are drawn, so the subject overlaps the clock and shifts over the background as you move. To keep the bottom layer moving in lockstep with the foreground instead, use <code>layer="flat"</code> on the bottom image.</li>
       </ol>
       <CodeBlock filename="lock-screen.html" line-numbers :code="snippet" />
     </div>
