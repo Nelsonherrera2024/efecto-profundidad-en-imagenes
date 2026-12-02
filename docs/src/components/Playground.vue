@@ -102,6 +102,38 @@ const precompiledSwitch = computed({
   set: (value: boolean) => (settings.precompiled = value),
 })
 
+// ---- stats --------------------------------------------------------------------------
+
+const DEPTH_VERBS = {
+  model: 'estimated in',
+  precompiled: 'loaded in',
+  stored: 'restored in',
+} as const
+const depthLabel = ref<string>()
+const fps = ref<number>()
+let statsTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  let last: { frames: number, at: number } | undefined
+  statsTimer = setInterval(() => {
+    const element = subject.value
+    if (!element || element.state !== 'ready') {
+      depthLabel.value = fps.value = last = undefined
+      return
+    }
+    const { depthSource, depthTime, frames } = element.stats
+    depthLabel.value = depthSource === 'shared' || depthSource === null || depthTime === null
+      ? 'depth reused'
+      : `depth ${DEPTH_VERBS[depthSource]} ${Math.round(depthTime)} ms`
+    const at = performance.now()
+    // Frames drawn per second since the last sample; 0 while the image is still.
+    fps.value = last
+      ? Math.round((frames - last.frames) / ((at - last.at) / 1000))
+      : undefined
+    last = { frames, at }
+  }, 500)
+})
+onBeforeUnmount(() => clearInterval(statsTimer))
+
 /** Known once mounted: the prerendered page cannot tell, so it starts out hopeful. */
 const webGpu = ref(true)
 onMounted(() => (webGpu.value = hasWebGpu()))
@@ -267,7 +299,10 @@ function columnBorders(index: number): string[] {
 
     <div class="flex flex-col min-w-0">
       <div class="panel-head">
-        <span class="text-[var(--text)]">result</span>
+        <span class="flex gap-2 min-w-0 items-baseline">
+          <span class="text-[var(--text)]">result</span>
+          <span v-if="depthLabel" class="truncate tabular-nums">{{ depthLabel }}<template v-if="fps !== undefined"> · {{ fps }} fps</template></span>
+        </span>
         <span class="flex gap-2 items-center">
           <span class="rounded-full h-1.5 w-1.5" :class="state === 'ready' ? 'bg-[#00ca52]' : state === 'loading' ? 'bg-[#f5a524] animate-pulse' : 'bg-[var(--faint)]'" />
           {{ statusLabel }}
