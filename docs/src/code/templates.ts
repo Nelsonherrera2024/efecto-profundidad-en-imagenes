@@ -42,7 +42,7 @@ templates['step.use'] = { lang: 'html', code: `<!-- sizes like an image; your CS
   src="/photo.jpg"
   alt="A mountain lake"
   width="1280" height="960"
-  defocus="0.6"
+  focus-blur="0.6"
 ></img-auto-parallax>` }
 
 templates['step.bundle'] = { lang: 'ts', code: `// keep the models and wasm resolvable
@@ -320,7 +320,7 @@ const ATTRIBUTES = {
   'model': 'string',
   'strength': 'number',
   'focus-depth': 'number',
-  'defocus': 'number',
+  'focus-blur': 'number',
   'smoothing': 'number',
   'resolution': 'number',
   'trigger': 'string',
@@ -329,7 +329,7 @@ const ATTRIBUTES = {
   'view': 'string',
   'multiplier': 'string',
   'disabled': 'boolean',
-  'refocus': 'boolean',
+  'focus-blur-on': 'string',
 } as const
 
 /** Each attribute as one line, highlighted in the context of its framework. */

@@ -169,7 +169,7 @@ else {
   const s1Status = el('span', 'intro-status')
   s1Head.append(s1Tag, s1Status)
   const s1Frame = el('div', 'intro-frame')
-  const s1Image = parallax(photos['tokyo-street'], { defocus: '0' })
+  const s1Image = parallax(photos['tokyo-street'], { 'focus-blur': '0' })
   const cursor = el('div', 'cursor', '<svg viewBox="0 0 24 24" width="56" height="56"><path d="M5 2.5 L5 19.5 L9.6 15.3 L12.6 22 L15.6 20.7 L12.7 14.2 L19 14.2 Z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>')
   s1Frame.append(s1Image, cursor)
   s1Panel.append(s1Head, s1Frame)
@@ -284,7 +284,7 @@ else {
     const live = glide(t, LIVE, 1.7)
     const cu = clamp01(u)
     const cv = clamp01(v)
-    s1Image.setAttribute('defocus', (0.3 * live).toFixed(3))
+    s1Image.setAttribute('focus-blur', (0.3 * live).toFixed(3))
     s1Image.setPointer((cu * 2 - 1) * live, (cv * 2 - 1) * live)
 
     s2.style.opacity = String(window_(t, S2, SP + 0.4))

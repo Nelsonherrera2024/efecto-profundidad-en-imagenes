@@ -1,4 +1,4 @@
-import type { DepthModelPreset, ParallaxIdle, ParallaxTrigger } from 'img-auto-parallax'
+import type { DepthModelPreset, ParallaxFocusBlurOn, ParallaxIdle, ParallaxTrigger } from 'img-auto-parallax'
 import { DEFAULT_MODEL, DEFAULTS, MODEL_PRESETS } from 'img-auto-parallax'
 import { computed, reactive } from 'vue'
 
@@ -17,8 +17,8 @@ export interface Settings {
   multiplierX: number
   multiplierY: number
   disabled: boolean
-  defocus: number
-  refocus: boolean
+  focusBlur: number
+  focusBlurOn: ParallaxFocusBlurOn
   /** Playground only: use its build-time depth map instead of running a model. */
   precompiled: boolean
   /** Playground only: reuse a depth map already made for this image instead of making it again. */
@@ -39,8 +39,8 @@ const LIBRARY_DEFAULTS: Readonly<Settings> = {
   multiplierX: 1,
   multiplierY: 1,
   disabled: false,
-  defocus: DEFAULTS.defocus,
-  refocus: false,
+  focusBlur: DEFAULTS.focusBlur,
+  focusBlurOn: DEFAULTS.focusBlurOn,
   precompiled: false,
   reuseDepth: true,
 }
@@ -49,8 +49,8 @@ const LIBRARY_DEFAULTS: Readonly<Settings> = {
 const DEMO = {
   idle: 'sway',
   smoothing: 300,
-  defocus: 0.4,
-  refocus: true,
+  focusBlur: 0.4,
+  focusBlurOn: 'hover',
 } as const
 
 /** What the playground starts with, and resets to: the demo look. */
@@ -67,7 +67,13 @@ export function resetSettings(): void {
 }
 
 /** Every other image on the page: the demo look. Spread and override per instance. */
-export const pageProps = DEMO
+// Kebab-case attribute names, so the prerendered page carries them before it hydrates.
+export const pageProps = {
+  'idle': DEMO.idle,
+  'smoothing': DEMO.smoothing,
+  'focus-blur': DEMO.focusBlur,
+  'focus-blur-on': DEMO.focusBlurOn,
+} as const
 
 /**
  * The build-time depth map for a bundled image (`sheep.jpg` → `sheep.depth.png`).
@@ -94,8 +100,8 @@ export const parallaxProps = computed(() => ({
   // A string rather than an object, so the prerendered attribute is meaningful too.
   multiplier: `${settings.multiplierX} ${settings.multiplierY}`,
   disabled: settings.disabled,
-  defocus: settings.defocus,
-  refocus: settings.refocus,
+  focusBlur: settings.focusBlur,
+  focusBlurOn: settings.focusBlurOn,
 }))
 
 /** Attributes that differ from the library defaults, in HTML form. */
@@ -114,8 +120,8 @@ export const changedAttributes = computed(() => {
   add('model', settings.model, LIBRARY_DEFAULTS.model)
   add('strength', settings.strength, LIBRARY_DEFAULTS.strength)
   add('focus-depth', settings.focusDepth, LIBRARY_DEFAULTS.focusDepth)
-  add('defocus', settings.defocus, LIBRARY_DEFAULTS.defocus)
-  add('refocus', settings.refocus, false)
+  add('focus-blur', settings.focusBlur, LIBRARY_DEFAULTS.focusBlur)
+  add('focus-blur-on', settings.focusBlurOn, LIBRARY_DEFAULTS.focusBlurOn)
   add('smoothing', settings.smoothing, LIBRARY_DEFAULTS.smoothing)
   add('resolution', settings.resolution, LIBRARY_DEFAULTS.resolution)
   add('trigger', settings.trigger, LIBRARY_DEFAULTS.trigger)

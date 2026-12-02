@@ -196,6 +196,10 @@ const steerHint = computed(() => {
     ? 'move anywhere on the page'
     : 'hover the image'
 })
+const focusBlurOnOptions = [
+  { value: 'always' as const, label: 'always', description: 'Blur whenever it is on: focus follows the pointer, tilt or sway.' },
+  { value: 'hover' as const, label: 'hover', description: 'Blur only while the pointer is over the image; sharp otherwise.' },
+]
 const idleOptions = [
   { value: 'none' as const, label: 'none', description: 'Rest at the centre while nobody interacts.' },
   { value: 'sway' as const, label: 'sway', description: 'Drift gently on its own while nobody interacts.' },
@@ -229,8 +233,8 @@ const DESCRIPTIONS = {
   multiplierX: 'Scale horizontal motion: negative reverses it, 0 keeps it still.',
   multiplierY: 'Scale vertical motion: negative reverses it, 0 keeps it still.',
   focusDepth: 'Which depth stays still: 0 is the background, 1 the foreground.',
-  defocus: 'Depth of field: blur what is nearer or farther than the focus, which follows the pointer.',
-  refocus: 'With defocus, bring the whole image back into focus unless the pointer is over it.',
+  focusBlur: 'Depth of field: blur what is nearer or farther than the focus, which follows the pointer.',
+  focusBlurOn: 'When the blur shows: always, or only while the pointer is over the image.',
   disabled: 'Behave exactly like a plain <img>: no model, no GPU work.',
 } as const
 const plain = { maximumFractionDigits: 3 }
@@ -448,8 +452,8 @@ function columnBorders(index: number): string[] {
 
         <template v-else-if="column.id === 'look'">
           <RangeControl v-model="settings.focusDepth" label="focus-depth" :description="DESCRIPTIONS.focusDepth" :min="0" :max="1" :step="0.01" :format="plain" />
-          <RangeControl v-model="settings.defocus" label="defocus" :description="DESCRIPTIONS.defocus" :min="0" :max="1" :step="0.05" :format="(v: number) => v ? v.toFixed(2) : 'off'" />
-          <SwitchControl v-model="settings.refocus" label="refocus" :description="DESCRIPTIONS.refocus" />
+          <RangeControl v-model="settings.focusBlur" label="focus-blur" :description="DESCRIPTIONS.focusBlur" :min="0" :max="1" :step="0.05" :format="(v: number) => v ? v.toFixed(2) : 'off'" />
+          <ChoiceControl v-model="settings.focusBlurOn" label="focus-blur-on" :description="DESCRIPTIONS.focusBlurOn" :options="focusBlurOnOptions" />
           <SwitchControl v-model="settings.disabled" label="disabled" :description="DESCRIPTIONS.disabled" />
           <button type="button" class="button text-[11px] font-mono px-2.5 h-7 w-fit" @click="resetSettings">
             <span class="i-ph-arrow-counter-clockwise" /> reset

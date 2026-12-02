@@ -61,10 +61,10 @@ const layers = [
   {
     step: '04',
     title: 'focus',
-    meta: 'defocus',
+    meta: 'focus-blur',
     text: 'Optional depth of field: whatever is under the pointer stays sharp, and the rest blurs by distance.',
     // Keep the blur visible at rest: this row exists to show it.
-    props: { defocus: 0.9, refocus: false },
+    props: { 'focus-blur': 0.9, 'focus-blur-on': 'always' },
   },
 ] as const
 
@@ -237,8 +237,8 @@ function heroProps(index: number): Record<string, unknown> {
     : 1
   return {
     ...pageProps,
-    strength: DEFAULTS.strength * amount,
-    defocus: pageProps.defocus * amount,
+    'strength': DEFAULTS.strength * amount,
+    'focus-blur': pageProps['focus-blur'] * amount,
   }
 }
 /** The frame follows the current photo's aspect ratio. */
@@ -591,7 +591,7 @@ const multiplierCode = code('multiplier')
             <div class="gap-3 grid">
               <CodeBlock filename="index.html" line-numbers :code="precompile.html" />
               <p class="text-sm muted leading-relaxed m-0">
-                With <code>src-depth</code> set, the element skips the model entirely; everything else (parallax, <code>defocus</code>, <code>view="depth"</code>, layers) works the same.
+                With <code>src-depth</code> set, the element skips the model entirely; everything else (parallax, <code>focus-blur</code>, <code>view="depth"</code>, layers) works the same.
                 Maps from <code>precompute</code> stay at the model's resolution, a few dozen KB; the GPU upsamples them with depth edges snapped to the photo's edges, exactly as it does for a live estimate. A map 1:1 with the photo (<code>mapSize: 'full'</code>) is used as is. <code>model</code> and <code>resolution</code> no longer apply; images without a map keep using the model.
               </p>
             </div>
