@@ -22,10 +22,22 @@ export type { ParallaxViewport, ParallaxViewportOptions } from './viewport'
  * - `static`      plain image: disabled, or out of view (GPU resources released)
  * - `loading`     estimating depth for the current image (or loading the model)
  * - `ready`       parallax active
- * - `unsupported` no WebGPU, or the model failed to load: plain image
+ * - `unsupported` no suitable renderer, or the model failed to load: plain image
  * - `error`       this image could not be used (e.g. cross-origin without CORS): plain image
  */
 export type ParallaxState = 'static' | 'loading' | 'ready' | 'unsupported' | 'error'
+
+/**
+ * Which rendering backend `<img-auto-parallax>` may use:
+ * - `auto` (default): WebGPU when available, falling back to WebGL for `src-depth` on `layer="image"`
+ * - `webgpu`: WebGPU only (no WebGL fallback)
+ * - `webgl`: WebGL only (requires `src-depth` and `layer="image"` in a secure context)
+ * - `static`: plain `<img>` with no GPU work
+ */
+export type ParallaxRendererOption = 'auto' | 'webgpu' | 'webgl' | 'static'
+
+/** The active rendering backend currently displayed: `webgpu`, `webgl`, or `static` (plain `<img>`). */
+export type ParallaxActiveRenderer = 'webgpu' | 'webgl' | 'static'
 
 /**
  * What drives the parallax:
@@ -121,6 +133,8 @@ export type ParallaxLayer = 'image' | 'foreground' | 'flat' | 'background'
 export interface ParallaxOptions {
   /** Plain image when true: no model, no GPU work. */
   disabled?: boolean
+  /** Which rendering backend to use: `auto` (default), `webgpu`, `webgl`, or `static`. */
+  renderer?: ParallaxRendererOption
   /**
    * A precompiled depth map (grayscale, near = bright, any size), e.g. from
    * `img-auto-parallax-build precompute`. When set, no model or ONNX Runtime is loaded.
@@ -190,6 +204,8 @@ export type ParallaxDepthSource = 'model' | 'precompiled' | 'stored' | 'shared'
 
 /** Live numbers from `<img-auto-parallax>`, e.g. for a debug overlay. */
 export interface ParallaxStats {
+  /** Which rendering backend is currently active: `webgpu`, `webgl`, or `static`. */
+  renderer: ParallaxActiveRenderer
   /** How the current depth map was made; null until there is one. */
   depthSource: ParallaxDepthSource | null
   /**
