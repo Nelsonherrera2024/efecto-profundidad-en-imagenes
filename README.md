@@ -25,7 +25,7 @@ Powered by [vgpu](https://vgpu.sh) by Vercel.
 ## Requirements
 
 - **HTTPS.** WebGPU and device motion events require a secure context. Serve the page over `https://`, or use `localhost` during development. Over plain `http://`, every element renders as a normal `<img>`.
-- **Gyro permission.** iOS Safari requires a user gesture before sharing device motion. Tapping an image prompts automatically. To prompt from your own UI, call `getGyroPermission()` and `requestGyroPermission()` inside a click handler.
+- **Gyro permission.** iOS Safari requires a user gesture before sharing device motion. Tapping an image prompts automatically. To prompt from your own UI, call `getGyroPermission()` and `requestGyroPermission()` inside a click handler. With `trigger="auto"`, touch devices fall back to scroll position until valid tilt readings arrive (respecting reduced motion).
 
 ## Development
 

@@ -1,6 +1,6 @@
 import type { ResolvedTrigger } from './trigger'
 import type { ParallaxFocusBlurOn, ParallaxIdle, ParallaxMultiplier, ParallaxSource, ParallaxTrigger, ParallaxTriggerTarget } from './types'
-import { gyroAvailable, needsGyroPermission, prefersGyro, requestGyroPermission, subscribeGyro } from './gyro'
+import { gyroAvailable, hasGyroReading, needsGyroPermission, prefersTouchInput, requestGyroPermission, subscribeGyro } from './gyro'
 import { resolveMultiplier } from './multiplier'
 import { subscribePagePointer } from './page-pointer'
 import { scrollProgress, subscribeScroll } from './scroll'
@@ -109,6 +109,8 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
   let unsubscribeGyro: (() => void) | undefined
   let unsubscribePage: (() => void) | undefined
   let unsubscribeScroll: (() => void) | undefined
+  let scrollMode: 'explicit' | 'fallback' | undefined
+  let reducedMotion: MediaQueryList | undefined
   let hoverInside = false
   let focusUv: [number, number] | null = null
   let focusDirty = false
@@ -137,7 +139,7 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
       target: triggerTarget,
       hover: triggerHoverTarget,
       scroll: triggerScrollTarget,
-    }, prefersGyro())
+    }, prefersTouchInput())
   }
 
   function resolveTarget(targetSpec: ParallaxTriggerTarget): Element | null {
@@ -184,7 +186,7 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
   }
 
   function onScroll(): void {
-    if (!visible)
+    if (!visible || reducedMotion?.matches)
       return
     const scrollTarget = resolvedTrigger().scrollTarget
     if (scrollTarget === 'document') {
@@ -212,7 +214,7 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
     hoverInside = false
     input = undefined
     target[0] = target[1] = 0
-    if (unsubscribeScroll)
+    if (scrollMode === 'explicit')
       onScroll()
     onChange?.()
   }
@@ -315,11 +317,50 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
     listenersAttachedTo = element
   }
 
+  function updateScrollInput(resolved = resolvedTrigger()): void {
+    let nextMode: 'explicit' | 'fallback' | undefined
+    if (connected && resolved.inputs.has('scroll')) {
+      if (!resolved.scrollFallback)
+        nextMode = 'explicit'
+      else if (!hasGyroReading())
+        nextMode = 'fallback'
+    }
+    if (nextMode === scrollMode)
+      return
+    unsubscribeScroll?.()
+    unsubscribeScroll = undefined
+    scrollMode = nextMode
+    if (!nextMode)
+      return
+    const stopScroll = subscribeScroll(onScroll)
+    if (nextMode === 'explicit') {
+      unsubscribeScroll = stopScroll
+      onScroll()
+      return
+    }
+    const query = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    reducedMotion = query
+    const onMotionChange = (): void => {
+      if (query?.matches && input?.source === 'scroll')
+        release()
+    }
+    query?.addEventListener('change', onMotionChange)
+    unsubscribeScroll = () => {
+      stopScroll()
+      query?.removeEventListener('change', onMotionChange)
+      reducedMotion = undefined
+    }
+  }
+
   function updateInputs(): void {
-    const { inputs, hoverTarget } = resolvedTrigger()
+    const resolved = resolvedTrigger()
+    const { inputs, hoverTarget } = resolved
     const wantGyro = connected && inputs.has('gyro') && gyroAvailable()
     if (wantGyro && !unsubscribeGyro) {
       unsubscribeGyro = subscribeGyro((x, y) => {
+        // The first reading takes over from the scroll fallback.
+        if (scrollMode === 'fallback')
+          updateScrollInput()
         if (visible)
           steer(x, y, 'gyro')
       })
@@ -338,15 +379,7 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
       unsubscribePage = undefined
     }
 
-    const wantScroll = connected && inputs.has('scroll')
-    if (wantScroll && !unsubscribeScroll) {
-      unsubscribeScroll = subscribeScroll(onScroll)
-      onScroll()
-    }
-    else if (!wantScroll && unsubscribeScroll) {
-      unsubscribeScroll()
-      unsubscribeScroll = undefined
-    }
+    updateScrollInput(resolved)
   }
 
   return {
@@ -376,6 +409,7 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
       unsubscribePage = undefined
       unsubscribeScroll?.()
       unsubscribeScroll = undefined
+      scrollMode = undefined
       lastTick = undefined
     },
 
@@ -447,7 +481,7 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
 
     setVisible(next) {
       visible = next
-      if (visible && unsubscribeScroll)
+      if (visible && scrollMode === 'explicit')
         onScroll()
     },
 
@@ -478,7 +512,7 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
     },
 
     sampleScroll() {
-      if (unsubscribeScroll)
+      if (scrollMode === 'explicit')
         onScroll()
     },
 

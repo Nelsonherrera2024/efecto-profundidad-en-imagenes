@@ -38,7 +38,7 @@ async function grant(): Promise<void> {
   >
     <span class="i-ph-device-rotate text-lg shrink-0" />
     <span v-if="status === 'prompt'" class="flex-1">Tilt your phone to steer the images. Your browser requires permission first.</span>
-    <span v-else class="muted flex-1">Motion access was denied. Allow Motion &amp; Orientation for this site in your browser settings, then reload.</span>
+    <span v-else class="muted flex-1">Motion access was denied. Scroll to explore the photos, or allow Motion &amp; Orientation in your browser settings to use tilt.</span>
     <button v-if="status === 'prompt'" type="button" class="button text-[13px] px-3 shrink-0 h-8" @click="grant">
       Grant
     </button>
