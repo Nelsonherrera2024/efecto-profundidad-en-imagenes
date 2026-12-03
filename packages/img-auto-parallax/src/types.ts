@@ -22,7 +22,7 @@ export type { ParallaxViewport, ParallaxViewportOptions } from './viewport'
  * - `static`      plain image: disabled, or out of view (GPU resources released)
  * - `loading`     estimating depth for the current image (or loading the model)
  * - `ready`       parallax active
- * - `unsupported` no WebGPU, or the model failed to load: plain image
+ * - `unsupported` no suitable renderer, or the model failed to load: plain image
  * - `error`       this image could not be used (e.g. cross-origin without CORS): plain image
  */
 export type ParallaxState = 'static' | 'loading' | 'ready' | 'unsupported' | 'error'

@@ -25,6 +25,7 @@ Powered by [vgpu](https://vgpu.sh) by Vercel.
 ## Requirements
 
 - **HTTPS.** WebGPU and device motion events require a secure context. Serve the page over `https://`, or use `localhost` during development. Over plain `http://`, every element renders as a normal `<img>`.
+- **WebGL fallback.** Live depth estimation requires WebGPU. On devices without a WebGPU adapter, provide a precompiled depth map with `src-depth` and the default image layer renders with WebGL. Depth of field and separate foreground/background layers require WebGPU.
 - **Gyro permission.** iOS Safari requires a user gesture before sharing device motion. Tapping an image prompts automatically. To prompt from your own UI, call `getGyroPermission()` and `requestGyroPermission()` inside a click handler.
 
 ## Development

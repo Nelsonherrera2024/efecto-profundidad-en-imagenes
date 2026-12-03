@@ -3,10 +3,10 @@ import type { ImgAutoParallaxElement, ParallaxState } from 'img-auto-parallax'
 import type { Code } from '../code'
 import { FileInput, FileInputDropzone, FileInputTrigger } from '@ui-sdk/vue/file-input'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/vue/tabs'
-import { hasWebGpu, MODEL_PRESETS } from 'img-auto-parallax'
+import { MODEL_PRESETS } from 'img-auto-parallax'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { code } from '../code'
-import { activeDownload, changedAttributes, clearDownloads, depthFor, parallaxProps, resetSettings, settings } from '../composables/settings'
+import { activeDownload, changedAttributes, clearDownloads, depthFor, parallaxProps, resetSettings, settings, usesTouchInput } from '../composables/settings'
 import { photos } from '../gallery'
 import CodeBlock from './CodeBlock.vue'
 import ChoiceControl from './controls/ChoiceControl.vue'
@@ -61,6 +61,8 @@ const subject = ref<ImgAutoParallaxElement>()
 const state = ref<ParallaxState>('static')
 let observer: MutationObserver | undefined
 onMounted(() => {
+  if (usesTouchInput())
+    settings.precompiled = true
   const element = subject.value
   if (!element)
     return
@@ -149,13 +151,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => clearInterval(statsTimer))
 
-/** Known once mounted: the prerendered page cannot tell, so it starts out hopeful. */
-const webGpu = ref(true)
-onMounted(() => (webGpu.value = hasWebGpu()))
-
 const statusLabel = computed(() => {
-  if (!webGpu.value)
-    return 'no webgpu · plain <img>'
   const precompiled = usingPrecompiled.value
   switch (state.value) {
     case 'ready': return precompiled ? 'precompiled depth · on your gpu' : 'running on your gpu'

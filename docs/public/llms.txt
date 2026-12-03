@@ -1,6 +1,6 @@
 # img-auto-parallax
 
-> An `<img>` drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device. It estimates depth on the GPU with WebGPU and shifts the image as you move the pointer, scroll, or tilt your phone. Depth Anything V2 and FastDepth ship inside the package and run locally in the browser, or you can precompile depth maps at build time and skip loading a model. Without WebGPU, it renders as a normal `<img>`.
+> An `<img>` drop-in WebComponent that brings any photo to life with depth and parallax effects, right on the device. It estimates depth on the GPU with WebGPU and shifts the image as you move the pointer, scroll, or tilt your phone. Depth Anything V2 and FastDepth ship inside the package and run locally in the browser, or you can precompile depth maps at build time and skip loading a model. The default image layer can render a precompiled map with WebGL on devices without a WebGPU adapter; otherwise it renders as a normal `<img>`.
 
 - Docs and playground: https://img-auto-parallax.vercel.app
 - Source: https://github.com/antfu/img-auto-parallax
@@ -70,7 +70,7 @@ In Vue, configure `compilerOptions.isCustomElement` so `<img-auto-parallax>` is 
 
 ## Requirements
 
-- HTTPS. WebGPU and device motion events require a secure context. Serve the page over `https://`, or use `localhost` during development. Over plain `http://`, or in browsers without WebGPU, every element renders as a plain `<img>`.
+- HTTPS. WebGPU and device motion events require a secure context. Serve the page over `https://`, or use `localhost` during development. Over plain `http://`, every element renders as a plain `<img>`. Without a WebGPU adapter, providing `src-depth` lets the default image layer render with WebGL.
 - Gyro permission. iOS Safari requires a user gesture before sharing device motion. Tapping an image prompts automatically. To prompt from your own UI, call `requestGyroPermission()` inside a click handler:
 
 ```ts

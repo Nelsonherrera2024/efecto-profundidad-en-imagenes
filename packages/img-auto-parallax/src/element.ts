@@ -1,5 +1,6 @@
 import type { Gpu } from 'vgpu'
 import type { CachedDepth } from './depth-cache'
+import type { FitTransform, ObjectFit, ObjectPosition } from './fit'
 import type { DepthModelOption } from './models'
 import type { ParallaxMotion, ParallaxMotionFrame } from './motion'
 import type { ParallaxPipeline } from './pipeline'
@@ -7,7 +8,9 @@ import type { ModelSession } from './runtime'
 import type { DepthMapCache, ModelCache, StoredDepthMap } from './storage'
 import type { ImgAutoParallaxEventMap, ParallaxDepthSource, ParallaxErrorDetail, ParallaxFocusBlurOn, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxState, ParallaxStats, ParallaxTrigger, ParallaxTriggerTarget, ParallaxView } from './types'
 import type { ParallaxViewport } from './viewport'
+import type { WebGLRenderer } from './webgl'
 import { estimateDepth, forgetDepth, getDepth, hasDepth, isDisposed, readModelDepth } from './depth-cache'
+import { CENTRED, fitTransform, parseObjectPosition } from './fit'
 import { createParallaxMotion } from './motion'
 import { parseMultiplier, stringifyMultiplier } from './multiplier'
 import { createParallaxPipeline } from './pipeline'
@@ -106,6 +109,14 @@ const STYLE = /* css */ `
   :host([layer="foreground"]) img { visibility: hidden; }
 `
 
+const OBJECT_FITS: readonly ObjectFit[] = [
+  'fill',
+  'contain',
+  'cover',
+  'none',
+  'scale-down',
+]
+
 /** How long an element may stay out of view before its GPU resources are released. */
 const RELEASE_DELAY = 1000
 
@@ -115,17 +126,26 @@ interface GpuView {
   readonly pipeline: ParallaxPipeline
 }
 
+interface WebGLView {
+  readonly webgl: WebGLRenderer
+  readonly readLayout: () => void
+  readonly fitTransform: (contentSize: readonly [number, number]) => FitTransform
+  readonly dispose: () => void
+}
+
+type RenderView = GpuView | WebGLView
+
 // Typed listeners for the element's own events (`parallax-ready`, `parallax-error`).
 // eslint-disable-next-line ts/no-unsafe-declaration-merging
 export interface ImgAutoParallaxElement {
   addEventListener: (<K extends keyof ImgAutoParallaxEventMap>(type: K, listener: (this: ImgAutoParallaxElement, event: ImgAutoParallaxEventMap[K]) => unknown, options?: boolean | AddEventListenerOptions) => void) & ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => void)
-  removeEventListener: (<K extends keyof ImgAutoParallaxEventMap>(type: K, listener: (this: ImgAutoParallaxElement, event: ImgAutoParallaxEventMap[K]) => unknown, options?: boolean | AddEventListenerOptions) => void) & ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => void)
+  removeEventListener: (<K extends keyof ImgAutoParallaxEventMap>(type: K, listener: (this: ImgAutoParallaxElement, event: ImgAutoParallaxEventMap[K]) => unknown, options?: boolean | EventListenerOptions) => void) & ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => void)
 }
 
 /**
  * `<img-auto-parallax>`: an `<img>` that estimates depth on the GPU and
  * shifts its layers with the pointer or device tilt. Falls back to the plain
- * image when disabled, without WebGPU, or when the image cannot be read.
+ * image when disabled, without a supported renderer, or when the image cannot be read.
  */
 // eslint-disable-next-line ts/no-unsafe-declaration-merging
 export class ImgAutoParallaxElement extends HTMLElement implements Required<ParallaxOptions> {
@@ -157,10 +177,10 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   ]
 
   readonly #img: HTMLImageElement
-  readonly #canvas: HTMLCanvasElement
+  #canvas: HTMLCanvasElement
   readonly #motion: ParallaxMotion
-  #view: GpuView | undefined
-  #starting: Promise<void> | undefined
+  #view: RenderView | undefined
+  #starting: number | undefined
   #lifecycle = 0
   #estimateToken = 0
   /** Key (model + resolution + url) of the in-flight or finished estimate. */
@@ -199,7 +219,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     })
 
     this.#img.addEventListener('load', () => {
-      this.#view?.viewport.readLayout()
+      this.#readLayout()
       this.dispatchEvent(new Event('load'))
       if (this.#view && this.#active)
         void this.#estimate()
@@ -212,7 +232,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     })
     this.#img.addEventListener('transitionrun', (event) => {
       if (event.propertyName === 'object-fit' || event.propertyName === 'object-position') {
-        this.#view?.viewport.readLayout()
+        this.#readLayout()
         this.#requestRedraw()
       }
     })
@@ -446,6 +466,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 
   /** Start over with the current options (a new model or depth map). */
   #restart(): void {
+    this.#lifecycle += 1
     this.#estimateToken += 1
     this.#estimatedKey = undefined
     this.#failedModel = undefined
@@ -538,16 +559,22 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       case 'disabled':
         this.#sync()
         break
+      case 'layer':
+        if (this.#view && 'gpu' in this.#view)
+          this.#requestRedraw()
+        else if (old !== value)
+          this.#restart()
+        break
       case 'defocus':
         if (value !== null)
           warnFocusRename(name)
-        this.#motion.configure({ focusBlur: this.focusBlur })
+        this.#motion.configure({ focusBlur: this.#effectiveFocusBlur })
         break
       case 'focus-depth':
         this.#motion.configure({ focusDepth: this.focusDepth })
         break
       case 'focus-blur':
-        this.#motion.configure({ focusBlur: this.focusBlur })
+        this.#motion.configure({ focusBlur: this.#effectiveFocusBlur })
         break
       case 'refocus':
         if (value !== null)
@@ -594,6 +621,12 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 
   // ---- internals -------------------------------------------------------------
 
+  get #effectiveFocusBlur(): number {
+    return this.#view && 'webgl' in this.#view
+      ? 0
+      : this.focusBlur
+  }
+
   #syncMotionConfig(): void {
     this.#motion.configure({
       trigger: this.trigger,
@@ -605,9 +638,19 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       idle: this.idle,
       smoothing: this.smoothing,
       focusDepth: this.focusDepth,
-      focusBlur: this.focusBlur,
+      focusBlur: this.#effectiveFocusBlur,
       focusBlurOn: this.focusBlurOn,
     })
+  }
+
+  #readLayout(): void {
+    const view = this.#view
+    if (!view)
+      return
+    if ('gpu' in view)
+      view.viewport.readLayout()
+    else
+      view.readLayout()
   }
 
   /** Before there is depth, start in the right blur state rather than fading on the first frame. */
@@ -622,7 +665,11 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   }
 
   get #active(): boolean {
-    return this.isConnected && !this.disabled && hasWebGpu()
+    return this.isConnected && !this.disabled
+  }
+
+  get #canUseWebGL(): boolean {
+    return window.isSecureContext && !!this.srcDepth && this.layer === 'image'
   }
 
   get #modelOption(): DepthModelOption {
@@ -693,17 +740,21 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #sync(): void {
     if (!this.isConnected)
       return
-    if (!hasWebGpu()) {
-      warnWebGpuUnavailable()
-      this.#setState('unsupported', new Error('WebGPU is not available.'))
-      return
-    }
     if (this.disabled) {
       this.#stopLoop()
       this.#releaseView()
       this.#motion.reset()
       this.#writePointerVars()
       this.#setState('static')
+      return
+    }
+    if (this.#view && 'webgl' in this.#view && !this.#canUseWebGL) {
+      this.#stopLoop()
+      this.#releaseView()
+    }
+    if (!hasWebGpu() && !this.#canUseWebGL) {
+      warnWebGpuUnavailable()
+      this.#setState('unsupported', new Error('WebGPU is not available.'))
       return
     }
     if (!this.#visible || (!this.srcDepth && this.#failedModel === this.#modelName))
@@ -721,59 +772,94 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     // An image that failed stays plain until its source changes or `refresh()`.
     if (this.state === 'error')
       return
-    this.#starting ??= this.#start().finally(() => {
-      this.#starting = undefined
-    })
+    const lifecycle = this.#lifecycle
+    if (this.#starting !== lifecycle) {
+      this.#starting = lifecycle
+      void this.#start(lifecycle).finally(() => {
+        if (this.#starting === lifecycle)
+          this.#starting = undefined
+      })
+    }
   }
 
-  /** Create the per-element GPU state on the shared device, then estimate. */
-  async #start(): Promise<void> {
-    const lifecycle = this.#lifecycle
+  /** A pending renderer may finish after its options or visibility changed. */
+  #canStart(lifecycle: number): boolean {
+    if (lifecycle !== this.#lifecycle || !this.isConnected)
+      return false
+    if (!this.#visible || this.disabled) {
+      this.#setState('static')
+      return false
+    }
+    return true
+  }
+
+  /** Start the renderer and load depth for the current image. */
+  async #start(lifecycle: number): Promise<void> {
     const modelName = this.#modelName
     this.#setState('loading')
     // A stored depth map renders like a precompiled one: no model to load.
-    const precompiled = !!this.#depthUrl || await this.#hasStoredDepth()
-    if (lifecycle !== this.#lifecycle || !this.isConnected)
+    const precompiled = !!this.srcDepth || await this.#hasStoredDepth()
+    if (!this.#canStart(lifecycle))
       return
-    let gpu: Gpu
     try {
-      gpu = precompiled
+      if (!hasWebGpu())
+        throw new Error('WebGPU is not available.')
+      const gpu = precompiled
         ? await getRenderGpu()
         : (await getModelSession(this.#modelOption, this.#modelCache)).gpu
+      if (!this.#canStart(lifecycle))
+        return
+      const viewport = createParallaxViewport(gpu, this.#canvas, {
+        host: this,
+        dpr: [1, 2],
+        alphaMode: 'premultiplied',
+        onResize: () => this.#requestRedraw(),
+      })
+      try {
+        this.#view = {
+          gpu,
+          viewport,
+          pipeline: createParallaxPipeline(gpu),
+        }
+      }
+      catch (error) {
+        viewport.dispose()
+        throw error
+      }
     }
     catch (error) {
-      if (lifecycle === this.#lifecycle) {
+      if (!this.#canStart(lifecycle))
+        return
+      if (!this.#canUseWebGL) {
         if (!precompiled)
           this.#failedModel = modelName
         this.#setState('unsupported', error)
+        return
       }
-      return
-    }
-    if (lifecycle !== this.#lifecycle || !this.isConnected)
-      return
-    if (!this.#visible || this.disabled) {
-      this.#setState('static')
-      return
-    }
-    try {
-      this.#view = {
-        gpu,
-        viewport: createParallaxViewport(gpu, this.#canvas, {
-          host: this,
-          dpr: [1, 2],
-          alphaMode: 'premultiplied',
-          onResize: () => this.#requestRedraw(),
-        }),
-        pipeline: createParallaxPipeline(gpu),
+      try {
+        const { createWebGLRenderer } = await import('./webgl')
+        if (!this.#canStart(lifecycle))
+          return
+        // A canvas that acquired a WebGPU context cannot switch to WebGL.
+        const canvas = this.#freshCanvas()
+        const webgl = createWebGLRenderer(canvas)
+        this.#view = observeWebGLView(this, webgl, () => this.#requestRedraw())
+        canvas.addEventListener('webglcontextlost', () => {
+          if (this.#canvas !== canvas)
+            return
+          this.#stopLoop()
+          this.#releaseView()
+          this.#setState('unsupported', new Error('WebGL context lost.'))
+        }, { once: true })
+      }
+      catch (error) {
+        if (this.#canStart(lifecycle))
+          this.#setState('unsupported', error)
+        return
       }
     }
-    catch (error) {
-      warnWebGpuUnavailable(error)
-      this.#releaseView()
-      this.#setState('unsupported', error)
-      return
-    }
-    await this.#estimate()
+    this.#motion.configure({ focusBlur: this.#effectiveFocusBlur })
+    void this.#estimate()
   }
 
   async #estimate(): Promise<void> {
@@ -793,7 +879,15 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#setState('static')
       return
     }
-    const depthUrl = this.#depthUrl
+    let depthUrl: string | undefined
+    try {
+      depthUrl = this.#depthUrl
+    }
+    catch (error) {
+      this.#hasDepth = false
+      this.#setState('error', error)
+      return
+    }
     const modelName = this.#modelName
     const resolution = this.resolution
     const key = depthUrl
@@ -845,7 +939,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       if (stale())
         return
       // A view made for a precompiled map may live on a device the model cannot write to.
-      if (session.gpu !== view.gpu) {
+      if (!('gpu' in view) || session.gpu !== view.gpu) {
         this.#estimatedKey = undefined
         this.#releaseView()
         this.#sync()
@@ -869,7 +963,8 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       const start = performance.now()
       const result = await work()
       // Include the GPU work, not just submitting it.
-      await view.gpu.device.gpu.queue.onSubmittedWorkDone().catch(() => {})
+      if ('gpu' in view)
+        await view.gpu.device.gpu.queue.onSubmittedWorkDone().catch(() => {})
       made = { source, time: performance.now() - start }
       return result
     }
@@ -985,6 +1080,11 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#estimatedKey = undefined
     if (!view)
       return
+    if ('webgl' in view) {
+      this.#freshCanvas()
+      view.dispose()
+      return
+    }
     try {
       view.pipeline.dispose()
     }
@@ -995,18 +1095,35 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     catch {}
   }
 
-  #draw(view: GpuView, motion: ParallaxMotionFrame): void {
+  #freshCanvas(): HTMLCanvasElement {
+    const canvas = this.#canvas.cloneNode(false) as HTMLCanvasElement
+    this.#canvas.replaceWith(canvas)
+    this.#canvas = canvas
+    return canvas
+  }
+
+  #draw(view: RenderView, motion: ParallaxMotionFrame): void {
     this.#stats.frames += 1
-    view.pipeline.draw(view.viewport.surface, {
+    const contentSize = [this.#img.naturalWidth, this.#img.naturalHeight] as const
+    const params = {
       pointer: motion.pointer,
       strength: this.strength,
       focus: this.focusDepth,
       depthView: this.view === 'depth',
+      fit: 'webgl' in view
+        ? view.fitTransform(contentSize)
+        : view.viewport.fitTransform(contentSize),
+    }
+    if ('webgl' in view) {
+      view.webgl.draw(params)
+      return
+    }
+    view.pipeline.draw(view.viewport.surface, {
+      ...params,
       blur: this.focusBlur * motion.blur,
       focusPoint: motion.focusPoint,
       follow: motion.follow,
       dt: motion.dt,
-      fit: view.viewport.fitTransform([this.#img.naturalWidth, this.#img.naturalHeight]),
       layer: LAYER_INDEX[this.layer],
       cutoff: this.cutoff,
     })
@@ -1081,12 +1198,63 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   }
 }
 
+/** Pair a WebGL renderer with layout observation and `object-fit` / `object-position` mapping. */
+function observeWebGLView(host: HTMLElement, webgl: WebGLRenderer, onResize: () => void): WebGLView {
+  let box: [number, number] = [0, 0]
+  let fit: ObjectFit = 'fill'
+  let position: ObjectPosition = CENTRED
+
+  const readLayout = (): void => {
+    const style = getComputedStyle(host)
+    const computedFit = style.objectFit as ObjectFit
+    fit = OBJECT_FITS.includes(computedFit)
+      ? computedFit
+      : 'fill'
+    position = parseObjectPosition(style.objectPosition)
+  }
+
+  const measure = (): void => {
+    const width = host.offsetWidth
+    const height = host.offsetHeight
+    box = [width, height]
+    if (width > 0 && height > 0)
+      webgl.resize([width, height])
+    readLayout()
+    onResize()
+  }
+
+  const resizeObserver = typeof ResizeObserver !== 'undefined'
+    ? new ResizeObserver(() => measure())
+    : undefined
+  resizeObserver?.observe(host)
+  measure()
+
+  return {
+    webgl,
+    readLayout,
+    fitTransform(contentSize) {
+      return fitTransform(fit, box, contentSize, position)
+    },
+    dispose() {
+      resizeObserver?.disconnect()
+      webgl.dispose()
+    },
+  }
+}
+
 /** Hand a shared depth result to this element's pipeline. */
-function applyDepth(view: GpuView, result: CachedDepth): void {
-  if (result.kind === 'model')
+function applyDepth(view: RenderView, result: CachedDepth): void {
+  if ('webgl' in view) {
+    if (result.kind !== 'precompiled')
+      throw new Error('WebGL requires a precompiled depth map.')
+    view.webgl.setDepth(result.frame)
+  }
+  else if (result.kind === 'model') {
     view.pipeline.update(result.depth, result.model, result.frame)
-  else
+  }
+  else {
     view.pipeline.setNearness(result.frame)
+  }
 }
 
 function parseCache<T extends string>(value: string | null, allowed: readonly T[]): T | null {
