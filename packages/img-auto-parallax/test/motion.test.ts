@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createParallaxMotion } from '../src/motion'
 
 describe('createParallaxMotion', () => {
@@ -187,5 +187,149 @@ describe('createParallaxMotion', () => {
 
     motion.dispose()
     el.remove()
+  })
+})
+
+describe('touch auto scroll fallback', () => {
+  afterEach(() => {
+    document.body.replaceChildren()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  function mountTouchMotion({ coarse = true, reduced = false, trigger = 'auto' }: {
+    coarse?: boolean
+    reduced?: boolean
+    trigger?: string
+  } = {}) {
+    const matchMedia = window.matchMedia.bind(window)
+    const motionPreference = matchMedia('(prefers-reduced-motion: reduce)')
+    Object.defineProperty(motionPreference, 'matches', {
+      get: () => reduced,
+    })
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
+      if (query === motionPreference.media)
+        return motionPreference
+      const result = matchMedia(query)
+      if (query === '(hover: none) and (pointer: coarse)')
+        Object.defineProperty(result, 'matches', { value: coarse })
+      return result
+    })
+    vi.stubGlobal('innerWidth', 400)
+    vi.stubGlobal('innerHeight', 800)
+
+    const scroller = document.createElement('section')
+    const el = document.createElement('div')
+    scroller.append(el)
+    const rect = vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 500, 200, 200))
+    document.body.append(scroller)
+
+    const motion = createParallaxMotion({
+      element: el,
+      trigger,
+      smoothing: 0,
+    })
+    motion.connect()
+
+    async function scroll(top: number, target: EventTarget = document) {
+      rect.mockReturnValue(new DOMRect(100, top, 200, 200))
+      target.dispatchEvent(new Event('scroll'))
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      return motion.step(performance.now()).pointer
+    }
+
+    return {
+      el,
+      motion,
+      scroller,
+      rect,
+      scroll,
+      setReducedMotion(value: boolean) {
+        reduced = value
+        motionPreference.dispatchEvent(new Event('change'))
+      },
+    }
+  }
+
+  it('follows scroll on a touch device without DeviceOrientationEvent', async () => {
+    vi.stubGlobal('DeviceOrientationEvent', Event)
+    Reflect.deleteProperty(window, 'DeviceOrientationEvent')
+
+    const { motion, scroll, scroller, rect } = mountTouchMotion()
+    // Does not steer eagerly before the first scroll.
+    expect(motion.step(16).pointer).toEqual([0, 0])
+    expect(await scroll(500)).toEqual([0, 0.4])
+    expect(await scroll(300)).toEqual([0, 0])
+    expect(await scroll(800)).toEqual([0, 1])
+    expect(await scroll(-200)).toEqual([0, -1])
+    expect(await scroll(100, scroller)).toEqual([0, -0.4])
+
+    rect.mockClear()
+    motion.disconnect()
+    await scroll(500)
+    expect(rect).not.toHaveBeenCalled()
+    motion.connect()
+    expect(await scroll(500)).toEqual([0, 0.4])
+    motion.dispose()
+  })
+
+  it('ignores non-finite gyro readings and hands off on the first valid reading', async () => {
+    vi.stubGlobal('DeviceOrientationEvent', Event)
+    const { motion, scroll } = mountTouchMotion()
+
+    window.dispatchEvent(Object.assign(new Event('deviceorientation'), { beta: null, gamma: 0 }))
+    window.dispatchEvent(Object.assign(new Event('deviceorientation'), { beta: 20, gamma: Number.NaN }))
+    expect(await scroll(500)).toEqual([0, 0.4])
+
+    // First valid reading establishes the neutral rest pose and turns off scroll fallback.
+    window.dispatchEvent(Object.assign(new Event('deviceorientation'), { beta: 20, gamma: 5 }))
+    expect(await scroll(100)).toEqual([0, 0])
+
+    window.dispatchEvent(Object.assign(new Event('deviceorientation'), { beta: 20, gamma: 15 }))
+    const pointer = await scroll(500)
+    expect(pointer[0]).toBeGreaterThan(0.5)
+    expect(pointer[1]).toBe(0)
+    motion.dispose()
+  })
+
+  it('keeps explicit scroll active even after gyro readings arrive', async () => {
+    vi.stubGlobal('DeviceOrientationEvent', Event)
+    const { motion, scroll } = mountTouchMotion({ trigger: 'auto scroll' })
+    window.dispatchEvent(Object.assign(new Event('deviceorientation'), { beta: 20, gamma: 5 }))
+    expect(await scroll(500)).toEqual([0, 0.4])
+    motion.dispose()
+  })
+
+  it.each([
+    'gyro',
+    'hover',
+    'both',
+    'self-hover',
+    'page-hover',
+    'manual',
+  ])('ignores scrolling for explicit %s input', async (trigger) => {
+    const { motion, scroll } = mountTouchMotion({ trigger })
+    expect(await scroll(500)).toEqual([0, 0])
+    motion.dispose()
+  })
+
+  it('preserves desktop hover and ignores scrolling', async () => {
+    const { el, motion, scroll } = mountTouchMotion({ coarse: false })
+    el.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: 250, clientY: 600 }))
+    expect(await scroll(100)).toEqual([0.5, 0])
+    motion.dispose()
+  })
+
+  it('respects prefers-reduced-motion dynamically for the scroll fallback', async () => {
+    const { motion, scroll, setReducedMotion } = mountTouchMotion({ reduced: true })
+    expect(await scroll(500)).toEqual([0, 0])
+
+    setReducedMotion(false)
+    expect(await scroll(500)).toEqual([0, 0.4])
+
+    setReducedMotion(true)
+    expect(motion.step(performance.now()).pointer).toEqual([0, 0])
+    expect(await scroll(100)).toEqual([0, 0])
+    motion.dispose()
   })
 })

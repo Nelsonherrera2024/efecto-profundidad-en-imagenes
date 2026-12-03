@@ -71,6 +71,7 @@ In Vue, configure `compilerOptions.isCustomElement` so `<img-auto-parallax>` is 
 ## Requirements
 
 - HTTPS. WebGPU and device motion events require a secure context. Serve the page over `https://`, or use `localhost` during development. Over plain `http://`, or in browsers without WebGPU, every element renders as a plain `<img>`.
+- Touch fallback. On touch screens, `trigger="auto"` follows scroll position until the first valid tilt reading arrives, unless reduced motion is enabled.
 - Gyro permission. iOS Safari requires a user gesture before sharing device motion. Tapping an image prompts automatically. To prompt from your own UI, call `requestGyroPermission()` inside a click handler:
 
 ```ts
@@ -102,7 +103,7 @@ Standard `<img>` attributes are forwarded to the inner image, including `src`, `
 | `focus-blur` | `0` | Depth-of-field blur amount from 0 to 1. Focus tracks the depth under the pointer, tilt, or sway and returns to `focus-depth` at rest. |
 | `focus-blur-on` | `always` | Sets when blur is active. Use `always` to keep blur on continuously, or `hover` to apply it only while a pointer is over the image and keep gyro, sway, and `setPointer()` sharp. |
 | `defocus`, `refocus` | none | Deprecated aliases that log a console warning. `defocus` maps to `focus-blur`, and `refocus` maps to `focus-blur-on="hover"`. |
-| `trigger` | `auto` | Input sources that drive motion: `hover` for pointer movement, `gyro` for device tilt, `scroll` for scrolling, `manual` for `setPointer()` only, or `auto` for gyro on touch devices and hover elsewhere. Combine multiple values with spaces, such as `hover gyro scroll`. The deprecated values `self-hover` (`hover`), `page-hover` (`hover` with `trigger-hover-target="document"`), and `both` (`hover gyro`) still work with a console warning. |
+| `trigger` | `auto` | Input sources that drive motion: `hover` for pointer movement, `gyro` for device tilt, `scroll` for scrolling, `manual` for `setPointer()` only, or `auto` for gyro on touch devices (falling back to scroll until tilt readings arrive, unless reduced motion is enabled) and hover elsewhere. Combine multiple values with spaces, such as `hover gyro scroll`. The deprecated values `self-hover` (`hover`), `page-hover` (`hover` with `trigger-hover-target="document"`), and `both` (`hover gyro`) still work with a console warning. |
 | `trigger-target` | `self` | Element tracked by `hover` and `scroll`. `self` tracks the pointer over this image and its position in the viewport. `document` tracks the pointer anywhere on the page, measured relative to each image, and overall page scroll from top to bottom. A CSS selector such as `#hero` tracks pointer movement across that element and its viewport position, such as a section holding a sticky image. Selectors resolve in the element's own root (document or shadow root) first. |
 | `trigger-hover-target` | none | Overrides `trigger-target` for `hover` input. |
 | `trigger-scroll-target` | none | Overrides `trigger-target` for `scroll` input. |

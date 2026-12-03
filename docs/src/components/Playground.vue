@@ -6,7 +6,7 @@ import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/vue/t
 import { hasWebGpu, MODEL_PRESETS } from 'img-auto-parallax'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { code } from '../code'
-import { activeDownload, changedAttributes, clearDownloads, depthFor, parallaxProps, resetSettings, settings } from '../composables/settings'
+import { activeDownload, changedAttributes, clearDownloads, depthFor, parallaxProps, resetSettings, settings, usesTouchInput } from '../composables/settings'
 import { photos } from '../gallery'
 import CodeBlock from './CodeBlock.vue'
 import ChoiceControl from './controls/ChoiceControl.vue'
@@ -59,8 +59,10 @@ function onFiles(next: File[]): void {
 
 const subject = ref<ImgAutoParallaxElement>()
 const state = ref<ParallaxState>('static')
+const touchInput = ref(false)
 let observer: MutationObserver | undefined
 onMounted(() => {
+  touchInput.value = usesTouchInput()
   const element = subject.value
   if (!element)
     return
@@ -192,6 +194,8 @@ const steerHint = computed(() => {
     return 'scroll the page to steer'
   if (words.length && !words.includes('hover'))
     return 'tilt your device'
+  if (!words.length && touchInput.value)
+    return 'tilt your phone, or scroll if tilt is unavailable'
   return settings.triggerTarget === 'document'
     ? 'move anywhere on the page'
     : 'hover the image'
@@ -227,7 +231,7 @@ const DESCRIPTIONS = {
   depthView: 'Displays the depth map (brighter is closer) instead of the photo via view="depth".',
   strength: 'Maximum shift between foreground and background as a fraction of the image height.',
   smoothing: 'Easing duration in milliseconds. Set to 0 to follow input immediately.',
-  trigger: 'Input sources that drive motion. Select multiple to combine them, or leave all off for auto.',
+  trigger: 'Input sources that drive motion. Select multiple to combine them, or leave all off for auto (tilt or scroll on touch devices, hover elsewhere).',
   triggerTarget: 'What hover and scroll track, either this image or the whole page. Attributes also accept a CSS selector such as #hero.',
   idle: 'Motion behavior when there is no user input.',
   multiplierX: 'Horizontal motion scale. Negative values reverse direction and 0 locks the axis.',

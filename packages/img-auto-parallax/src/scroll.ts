@@ -49,3 +49,21 @@ export function scrollProgress(start: number, size: number, viewport: number): n
   const offset = (start + size / 2 - viewport / 2) / travel
   return Math.max(-1, Math.min(1, offset))
 }
+
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)'
+
+export function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.(REDUCED_MOTION).matches === true
+}
+
+/** Notify `listener` whenever the user's reduced-motion preference changes. */
+export function subscribeReducedMotion(listener: (reduced: boolean) => void): () => void {
+  const query = typeof window !== 'undefined'
+    ? window.matchMedia?.(REDUCED_MOTION)
+    : undefined
+  if (!query)
+    return () => {}
+  const onChange = (): void => listener(query.matches)
+  query.addEventListener('change', onChange)
+  return () => query.removeEventListener('change', onChange)
+}

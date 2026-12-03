@@ -17,8 +17,13 @@ describe('resolveTrigger', () => {
 
   it('picks by device for auto, or no words at all', () => {
     expect(inputs(null)).toEqual(['hover'])
-    expect(inputs('', true)).toEqual(['gyro'])
+    expect(resolveTrigger(null, none, false).scrollFallback).toBe(false)
+    expect(inputs('', true)).toEqual(['gyro', 'scroll'])
+    expect(resolveTrigger('', none, true).scrollFallback).toBe(true)
     expect(inputs('auto scroll', true)).toEqual(['gyro', 'scroll'])
+    expect(resolveTrigger('auto scroll', none, true).scrollFallback).toBe(false)
+    expect(resolveTrigger('gyro', none, true).scrollFallback).toBe(false)
+    expect(resolveTrigger('scroll', none, true).scrollFallback).toBe(false)
     expect(inputs('nonsense')).toEqual(['hover'])
   })
 

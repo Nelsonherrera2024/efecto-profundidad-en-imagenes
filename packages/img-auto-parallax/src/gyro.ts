@@ -21,13 +21,19 @@ export function gyroAvailable(): boolean {
   return typeof window !== 'undefined' && 'DeviceOrientationEvent' in window
 }
 
+/** True on touch-primary devices without a hovering pointer. */
+export function prefersTouchInput(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.('(hover: none) and (pointer: coarse)').matches === true
+}
+
 /** True on devices without a hovering pointer that expose orientation events. */
 export function prefersGyro(): boolean {
-  return (
-    typeof window !== 'undefined'
-    && 'DeviceOrientationEvent' in window
-    && window.matchMedia?.('(hover: none) and (pointer: coarse)').matches === true
-  )
+  return gyroAvailable() && prefersTouchInput()
+}
+
+/** A permission grant alone does not guarantee usable readings. */
+export function hasGyroReading(): boolean {
+  return rest !== undefined
 }
 
 const permissionListeners = new Set<(permission: GyroPermission) => void>()
@@ -100,15 +106,14 @@ function screenAngle(): number {
 }
 
 function onOrientation(event: DeviceOrientationEvent): void {
-  if (event.beta === null || event.gamma === null)
+  let { gamma: x, beta: y } = event
+  if (x === null || y === null || !Number.isFinite(x) || !Number.isFinite(y))
     return
   // Real readings mean access is already allowed (Chrome exposes
   // `requestPermission` too, but never gates the events behind it).
   if (permission === 'unknown')
     setPermission('granted')
   // Map device axes to screen axes for the current rotation.
-  let x = event.gamma
-  let y = event.beta
   const angle = screenAngle()
   if (angle === 90)
     [x, y] = [y, -x]
