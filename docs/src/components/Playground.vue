@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ImgAutoParallaxElement, ParallaxState } from 'img-auto-parallax'
+import type { ImgAutoParallaxElement, ParallaxActiveRenderer, ParallaxState } from 'img-auto-parallax'
 import type { Code } from '../code'
 import { FileInput, FileInputDropzone, FileInputTrigger } from '@ui-sdk/vue/file-input'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/vue/tabs'
@@ -59,6 +59,7 @@ function onFiles(next: File[]): void {
 
 const subject = ref<ImgAutoParallaxElement>()
 const state = ref<ParallaxState>('static')
+const activeRenderer = ref<ParallaxActiveRenderer>('static')
 let observer: MutationObserver | undefined
 onMounted(() => {
   if (usesTouchInput())
@@ -68,13 +69,14 @@ onMounted(() => {
     return
   const update = (): void => {
     state.value = element.state
+    activeRenderer.value = element.stats.renderer
     if (element.state === 'ready')
       clearDownloads()
   }
   observer = new MutationObserver(update)
   observer.observe(element, {
     attributes: true,
-    attributeFilter: ['data-state'],
+    attributeFilter: ['data-state', 'data-renderer'],
   })
   update()
 })
@@ -154,13 +156,24 @@ onBeforeUnmount(() => clearInterval(statsTimer))
 const statusLabel = computed(() => {
   const precompiled = usingPrecompiled.value
   switch (state.value) {
-    case 'ready': return precompiled ? 'precompiled depth · on your gpu' : 'running on your gpu'
+    case 'ready': return precompiled
+      ? `precompiled depth · ${activeRenderer.value}`
+      : `running · ${activeRenderer.value}`
     case 'loading': return precompiled ? 'loading depth map' : 'loading model'
     case 'unsupported':
     case 'error': return 'depth unavailable · static'
-    default: return settings.disabled ? 'disabled · plain <img>' : 'waiting'
+    default: return settings.disabled || settings.renderer === 'static'
+      ? 'static · plain <img>'
+      : 'waiting · static'
   }
 })
+
+const rendererOptions = [
+  { value: 'auto' as const, label: 'auto', description: 'Uses WebGPU when available, falling back to WebGL for precompiled depth maps.' },
+  { value: 'webgpu' as const, label: 'webgpu', description: 'WebGPU only; stays static if WebGPU is unavailable.' },
+  { value: 'webgl' as const, label: 'webgl', description: 'WebGL only; requires a precompiled depth map (src-depth).' },
+  { value: 'static' as const, label: 'static', description: 'Plain <img> with no GPU work.' },
+]
 
 /** Shown on the model and resolution hints while the precompiled map stands in for them. */
 const PRECOMPILED_NOTE = ' Ignored while using the precompiled map, which was generated with depth-anything at 518 px.'
@@ -216,6 +229,7 @@ const resolutionOptions = [182, 266, 392, 518, 644, 770, 1022].map(value => ({
 }))
 /** What each control does, shown on hover or focus of its name. */
 const DESCRIPTIONS = {
+  renderer: 'Which rendering backend to use: auto (WebGPU with WebGL fallback), webgpu, webgl (requires src-depth), or static.',
   precompiled: 'Loads a build-time depth map via src-depth instead of running a model in the browser.',
   reuseDepth: 'Reuses an existing depth map for this image, model, and resolution. Turn off to re-run estimation on every change and measure fresh timing.',
   model: 'Depth model that runs on your GPU. Larger models give better detail; smaller models load faster.',
@@ -427,6 +441,7 @@ function columnBorders(index: number): string[] {
 
       <div class="p-3.5 gap-4 grid content-start">
         <template v-if="column.id === 'model'">
+          <ChoiceControl v-model="settings.renderer" label="renderer" :description="DESCRIPTIONS.renderer" :options="rendererOptions" />
           <SwitchControl v-model="precompiledSwitch" label="use precompiled depth map" :description="precompiledAvailable ? DESCRIPTIONS.precompiled : 'Uploads have no precompiled depth map, so the model runs in your browser.'" :disabled="!precompiledAvailable" />
           <SwitchControl v-model="settings.reuseDepth" label="reuse cached depth map" :description="DESCRIPTIONS.reuseDepth" />
           <div class="gap-4 grid transition-opacity" :class="usingPrecompiled ? 'opacity-40' : ''">

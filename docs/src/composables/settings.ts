@@ -1,8 +1,9 @@
-import type { DepthModelPreset, ParallaxFocusBlurOn, ParallaxIdle, ParallaxTrigger } from 'img-auto-parallax'
+import type { DepthModelPreset, ParallaxFocusBlurOn, ParallaxIdle, ParallaxRendererOption, ParallaxTrigger } from 'img-auto-parallax'
 import { DEFAULT_MODEL, DEFAULTS, MODEL_PRESETS } from 'img-auto-parallax'
 import { computed, reactive } from 'vue'
 
 export interface Settings {
+  renderer: ParallaxRendererOption
   model: DepthModelPreset
   depthView: boolean
   strength: number
@@ -27,6 +28,7 @@ export interface Settings {
 
 /** The library's own defaults: snippets only list what differs. */
 const LIBRARY_DEFAULTS: Readonly<Settings> = {
+  renderer: DEFAULTS.renderer,
   model: DEFAULT_MODEL,
   depthView: false,
   strength: DEFAULTS.strength,
@@ -96,6 +98,7 @@ export function depthFor(src: string): string | undefined {
 
 /** The playground's properties, for `<img-auto-parallax v-bind="parallaxProps">`. */
 export const parallaxProps = computed(() => ({
+  renderer: settings.renderer,
   model: settings.model,
   view: settings.depthView ? 'depth' : 'image',
   strength: settings.strength,
@@ -125,6 +128,7 @@ export const changedAttributes = computed(() => {
         : String(value),
     ])
   }
+  add('renderer', settings.renderer, LIBRARY_DEFAULTS.renderer)
   add('model', settings.model, LIBRARY_DEFAULTS.model)
   add('strength', settings.strength, LIBRARY_DEFAULTS.strength)
   add('focus-depth', settings.focusDepth, LIBRARY_DEFAULTS.focusDepth)

@@ -6,7 +6,7 @@ import type { ParallaxMotion, ParallaxMotionFrame } from './motion'
 import type { ParallaxPipeline } from './pipeline'
 import type { ModelSession } from './runtime'
 import type { DepthMapCache, ModelCache, StoredDepthMap } from './storage'
-import type { ImgAutoParallaxEventMap, ParallaxDepthSource, ParallaxErrorDetail, ParallaxFocusBlurOn, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxState, ParallaxStats, ParallaxTrigger, ParallaxTriggerTarget, ParallaxView } from './types'
+import type { ImgAutoParallaxEventMap, ParallaxActiveRenderer, ParallaxDepthSource, ParallaxErrorDetail, ParallaxFocusBlurOn, ParallaxIdle, ParallaxLayer, ParallaxMultiplier, ParallaxOptions, ParallaxRendererOption, ParallaxState, ParallaxStats, ParallaxTrigger, ParallaxTriggerTarget, ParallaxView } from './types'
 import type { ParallaxViewport } from './viewport'
 import type { WebGLRenderer } from './webgl'
 import { estimateDepth, forgetDepth, getDepth, hasDepth, isDisposed, readModelDepth } from './depth-cache'
@@ -27,6 +27,13 @@ const IDLES: readonly ParallaxIdle[] = ['none', 'sway']
 const VIEWS: readonly ParallaxView[] = ['image', 'depth']
 
 const FOCUS_BLUR_ON: readonly ParallaxFocusBlurOn[] = ['always', 'hover']
+
+const RENDERERS: readonly ParallaxRendererOption[] = [
+  'auto',
+  'webgpu',
+  'webgl',
+  'static',
+]
 
 const LAYERS: readonly ParallaxLayer[] = [
   'image',
@@ -51,6 +58,7 @@ const IMG_ATTRIBUTES = [
 ] as const
 
 export const DEFAULTS = {
+  renderer: 'auto' as ParallaxRendererOption,
   strength: 0.03,
   focusDepth: 0.5,
   smoothing: 150,
@@ -152,6 +160,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   static readonly observedAttributes = [
     ...IMG_ATTRIBUTES,
     'disabled',
+    'renderer',
     'model',
     'src-depth',
     'cache-model',
@@ -197,7 +206,12 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #dirty = false
   /** Whether the last press was a touch (or pen): long-press menus are suppressed only for those. */
   #lastPointerTouch = false
-  readonly #stats: ParallaxStats = { depthSource: null, depthTime: null, frames: 0 }
+  readonly #stats: ParallaxStats = {
+    renderer: 'static',
+    depthSource: null,
+    depthTime: null,
+    frames: 0,
+  }
 
   constructor() {
     super()
@@ -258,6 +272,10 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   /** Plain image when true: no model, no GPU work. */
   get disabled(): boolean { return this.hasAttribute('disabled') }
   set disabled(value: boolean) { this.toggleAttribute('disabled', value) }
+
+  /** Which rendering backend to use: `auto` (default), `webgpu`, `webgl`, or `static`. */
+  get renderer(): ParallaxRendererOption { return parseEnum(this.getAttribute('renderer'), RENDERERS, DEFAULTS.renderer) }
+  set renderer(value: ParallaxRendererOption) { this.setAttribute('renderer', value) }
 
   /**
    * A precompiled depth map (grayscale, near = bright, any size), e.g. from
@@ -496,6 +514,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     }, { rootMargin: '200px' })
     this.#intersectionObserver.observe(this)
     configEvents.addEventListener('change', this.#onConfigChange)
+    this.dataset.renderer = 'static'
     this.#syncMotionConfig()
     this.#motion.connect()
     this.#sync()
@@ -558,6 +577,13 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
         break
       case 'disabled':
         this.#sync()
+        break
+      case 'renderer':
+        if (parseEnum(old, RENDERERS, DEFAULTS.renderer) !== this.renderer) {
+          this.#stopLoop()
+          this.#releaseView()
+          this.#restart()
+        }
         break
       case 'layer':
         if (this.#view && 'gpu' in this.#view)
@@ -664,12 +690,32 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#motion.configure({ focusBlurOn })
   }
 
+  get #isStatic(): boolean {
+    return this.disabled || this.renderer === 'static'
+  }
+
   get #active(): boolean {
-    return this.isConnected && !this.disabled
+    return this.isConnected && !this.#isStatic
+  }
+
+  get #allowWebGpu(): boolean {
+    return this.renderer === 'auto' || this.renderer === 'webgpu'
   }
 
   get #canUseWebGL(): boolean {
     return window.isSecureContext && !!this.srcDepth && this.layer === 'image'
+  }
+
+  get #allowWebGL(): boolean {
+    return (this.renderer === 'auto' || this.renderer === 'webgl') && this.#canUseWebGL
+  }
+
+  get #webglUnavailableReason(): string {
+    if (!window.isSecureContext)
+      return 'WebGL renderer requires a secure context.'
+    if (!this.srcDepth)
+      return 'WebGL renderer requires a precompiled depth map (src-depth).'
+    return 'WebGL renderer only supports layer="image".'
   }
 
   get #modelOption(): DepthModelOption {
@@ -723,6 +769,13 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   }
 
   #setState(state: ParallaxState, error?: unknown): void {
+    const renderer: ParallaxActiveRenderer = state === 'ready' && this.#view
+      ? ('webgl' in this.#view
+          ? 'webgl'
+          : 'webgpu')
+      : 'static'
+    this.#stats.renderer = renderer
+    this.dataset.renderer = renderer
     if (this.dataset.state === state)
       return
     this.dataset.state = state
@@ -740,7 +793,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #sync(): void {
     if (!this.isConnected)
       return
-    if (this.disabled) {
+    if (this.#isStatic) {
       this.#stopLoop()
       this.#releaseView()
       this.#motion.reset()
@@ -748,11 +801,19 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#setState('static')
       return
     }
-    if (this.#view && 'webgl' in this.#view && !this.#canUseWebGL) {
+    if (this.#view && 'webgl' in this.#view && !this.#allowWebGL) {
       this.#stopLoop()
       this.#releaseView()
     }
-    if (!hasWebGpu() && !this.#canUseWebGL) {
+    if (this.#view && 'gpu' in this.#view && !this.#allowWebGpu) {
+      this.#stopLoop()
+      this.#releaseView()
+    }
+    if (this.renderer === 'webgl' && !this.#canUseWebGL) {
+      this.#setState('unsupported', new Error(this.#webglUnavailableReason))
+      return
+    }
+    if ((!this.#allowWebGpu || !hasWebGpu()) && !this.#allowWebGL) {
       warnWebGpuUnavailable()
       this.#setState('unsupported', new Error('WebGPU is not available.'))
       return
@@ -786,7 +847,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #canStart(lifecycle: number): boolean {
     if (lifecycle !== this.#lifecycle || !this.isConnected)
       return false
-    if (!this.#visible || this.disabled) {
+    if (!this.#visible || this.#isStatic) {
       this.#setState('static')
       return false
     }
@@ -801,39 +862,47 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     const precompiled = !!this.srcDepth || await this.#hasStoredDepth()
     if (!this.#canStart(lifecycle))
       return
-    try {
-      if (!hasWebGpu())
-        throw new Error('WebGPU is not available.')
-      const gpu = precompiled
-        ? await getRenderGpu()
-        : (await getModelSession(this.#modelOption, this.#modelCache)).gpu
-      if (!this.#canStart(lifecycle))
-        return
-      const viewport = createParallaxViewport(gpu, this.#canvas, {
-        host: this,
-        dpr: [1, 2],
-        alphaMode: 'premultiplied',
-        onResize: () => this.#requestRedraw(),
-      })
+    if (this.#allowWebGpu) {
       try {
-        this.#view = {
-          gpu,
-          viewport,
-          pipeline: createParallaxPipeline(gpu),
+        if (!hasWebGpu())
+          throw new Error('WebGPU is not available.')
+        const gpu = precompiled
+          ? await getRenderGpu()
+          : (await getModelSession(this.#modelOption, this.#modelCache)).gpu
+        if (!this.#canStart(lifecycle))
+          return
+        const viewport = createParallaxViewport(gpu, this.#canvas, {
+          host: this,
+          dpr: [1, 2],
+          alphaMode: 'premultiplied',
+          onResize: () => this.#requestRedraw(),
+        })
+        try {
+          this.#view = {
+            gpu,
+            viewport,
+            pipeline: createParallaxPipeline(gpu),
+          }
+        }
+        catch (error) {
+          viewport.dispose()
+          throw error
         }
       }
       catch (error) {
-        viewport.dispose()
-        throw error
+        if (!this.#canStart(lifecycle))
+          return
+        if (!this.#allowWebGL) {
+          if (!precompiled)
+            this.#failedModel = modelName
+          this.#setState('unsupported', error)
+          return
+        }
       }
     }
-    catch (error) {
-      if (!this.#canStart(lifecycle))
-        return
-      if (!this.#canUseWebGL) {
-        if (!precompiled)
-          this.#failedModel = modelName
-        this.#setState('unsupported', error)
+    if (!this.#view) {
+      if (!this.#allowWebGL) {
+        this.#setState('unsupported', new Error(this.#webglUnavailableReason))
         return
       }
       try {
@@ -1024,7 +1093,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
       this.#setState('error', error)
       return
     }
-    if (this.disabled) {
+    if (this.#isStatic) {
       this.#setState('static')
     }
     else {
@@ -1078,6 +1147,8 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
     this.#view = undefined
     this.#hasDepth = false
     this.#estimatedKey = undefined
+    this.#stats.renderer = 'static'
+    this.dataset.renderer = 'static'
     if (!view)
       return
     if ('webgl' in view) {
@@ -1139,7 +1210,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
 
   #requestRedraw(): void {
     this.#dirty = true
-    if (this.#raf !== undefined || !this.#view || !this.#hasDepth || this.disabled)
+    if (this.#raf !== undefined || !this.#view || !this.#hasDepth || this.#isStatic)
       return
     this.#raf = requestAnimationFrame(this.#tick)
   }
@@ -1154,7 +1225,7 @@ export class ImgAutoParallaxElement extends HTMLElement implements Required<Para
   #tick = (now: number): void => {
     this.#raf = undefined
     const view = this.#view
-    if (!view || !this.#hasDepth || this.disabled) {
+    if (!view || !this.#hasDepth || this.#isStatic) {
       this.#motion.pauseClock()
       return
     }

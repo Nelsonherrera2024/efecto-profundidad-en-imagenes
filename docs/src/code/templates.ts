@@ -317,6 +317,7 @@ const ATTRIBUTES = {
   'src': 'string',
   'alt': 'string',
   'src-depth': 'string',
+  'renderer': 'string',
   'model': 'string',
   'strength': 'number',
   'focus-depth': 'number',
