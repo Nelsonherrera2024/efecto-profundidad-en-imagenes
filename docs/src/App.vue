@@ -115,7 +115,7 @@ const attributes = [
   ['focus-depth', '0.5', 'Depth plane that stays stationary, from 0 for the background to 1 for the foreground.'],
   ['focus-blur', '0', 'Depth-of-field blur amount from 0 to 1. Focus tracks the depth under the pointer and returns to `focus-depth` at rest. Replaces the deprecated `defocus` attribute.'],
   ['focus-blur-on', 'always', 'Sets when blur is active. Use `always` to keep blur on continuously, or `hover` to apply it only while a pointer is over the image. Replaces the deprecated `refocus` attribute, which maps to `focus-blur-on="hover"`.'],
-  ['trigger', 'auto', 'Input sources that drive motion: `hover` for pointer movement, `gyro` for device tilt, `scroll` for scrolling, `manual` for `setPointer()` only, or `auto` for gyro on touch devices and hover elsewhere. Combine multiple values with spaces, such as `hover gyro scroll`. The deprecated values `self-hover` (`hover`), `page-hover` (`hover` with `trigger-hover-target="document"`), and `both` (`hover gyro`) still work with a warning.'],
+  ['trigger', 'auto', 'Input sources that drive motion: `hover` for pointer movement, `gyro` for device tilt, `scroll` for scrolling, `manual` for `setPointer()` only, or `auto` for gyro on touch devices (falling back to scroll until tilt readings arrive, unless reduced motion is enabled) and hover elsewhere. Combine multiple values with spaces, such as `hover gyro scroll`. The deprecated values `self-hover` (`hover`), `page-hover` (`hover` with `trigger-hover-target="document"`), and `both` (`hover gyro`) still work with a warning.'],
   ['trigger-target', 'self', 'Element tracked by `hover` and `scroll`. `self` tracks this image, `document` tracks the pointer anywhere on the page and overall page scroll, and a CSS selector such as `#hero` tracks that element instead.'],
   ['trigger-hover-target', '—', 'Overrides `trigger-target` for `hover` input.'],
   ['trigger-scroll-target', '—', 'Overrides `trigger-target` for `scroll` input.'],
@@ -760,7 +760,7 @@ const multiplierCode = code('multiplier')
           <div class="gap-3 grid">
             <span class="text-sm muted leading-relaxed">
               iOS Safari requires a permission prompt triggered by a user gesture before sharing device motion, and motion events also require HTTPS.
-              Until permission is granted, tilt input stays inactive. Tapping an image prompts automatically, or you can prompt from your own UI with
+              On touch screens, <code>auto</code> follows scroll position until valid tilt readings arrive (respecting reduced motion). Tapping an image prompts automatically, or you can prompt from your own UI with
               <code>getGyroPermission()</code> and <code>requestGyroPermission()</code>, as the banner on this page does. <code>getGyroPermission()</code> returns <code>'prompt' | 'granted' | 'denied' | 'not-required' | 'unavailable'</code>.
             </span>
             <CodeBlock filename="gyro.ts" line-numbers :code="gyroCode" />

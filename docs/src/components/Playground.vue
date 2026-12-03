@@ -60,9 +60,11 @@ function onFiles(next: File[]): void {
 const subject = ref<ImgAutoParallaxElement>()
 const state = ref<ParallaxState>('static')
 const activeRenderer = ref<ParallaxActiveRenderer>('static')
+const touchInput = ref(false)
 let observer: MutationObserver | undefined
 onMounted(() => {
-  if (usesTouchInput())
+  touchInput.value = usesTouchInput()
+  if (touchInput.value)
     settings.precompiled = true
   const element = subject.value
   if (!element)
@@ -217,6 +219,8 @@ const steerHint = computed(() => {
     return 'scroll the page to steer'
   if (words.length && !words.includes('hover'))
     return 'tilt your device'
+  if (!words.length && touchInput.value)
+    return 'tilt your phone, or scroll if tilt is unavailable'
   return settings.triggerTarget === 'document'
     ? 'move anywhere on the page'
     : 'hover the image'
@@ -253,7 +257,7 @@ const DESCRIPTIONS = {
   depthView: 'Displays the depth map (brighter is closer) instead of the photo via view="depth".',
   strength: 'Maximum shift between foreground and background as a fraction of the image height.',
   smoothing: 'Easing duration in milliseconds. Set to 0 to follow input immediately.',
-  trigger: 'Input sources that drive motion. Select multiple to combine them, or leave all off for auto.',
+  trigger: 'Input sources that drive motion. Select multiple to combine them, or leave all off for auto (tilt or scroll on touch devices, hover elsewhere).',
   triggerTarget: 'What hover and scroll track, either this image or the whole page. Attributes also accept a CSS selector such as #hero.',
   idle: 'Motion behavior when there is no user input.',
   multiplierX: 'Horizontal motion scale. Negative values reverse direction and 0 locks the axis.',

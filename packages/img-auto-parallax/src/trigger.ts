@@ -41,6 +41,8 @@ export function parseTriggerTarget(value: string | null): ParallaxTriggerTarget 
 
 export interface ResolvedTrigger {
   inputs: Set<ParallaxInput>
+  /** True when scroll is only a touch fallback for `auto`, not explicitly requested. */
+  scrollFallback: boolean
   /** What the pointer is measured against: this image, the page, or a selector. */
   hoverTarget: ParallaxTriggerTarget
   /** Whose position in the viewport steers: this image, the page's scroll, or a selector. */
@@ -51,13 +53,14 @@ export interface ResolvedTrigger {
 
 /**
  * What a `trigger` (plus `trigger-target`, `trigger-hover-target` and
- * `trigger-scroll-target`) enables. `auto`, or no words at all, is gyro on touch
- * devices and hover elsewhere; `manual` alone enables nothing.
+ * `trigger-scroll-target`) enables. `auto`, or no words at all, is gyro (with
+ * a scroll fallback until tilt readings arrive) on touch devices and hover
+ * elsewhere; `manual` alone enables nothing.
  */
 export function resolveTrigger(
   trigger: string | null,
   targets: { target: string | null, hover: string | null, scroll: string | null },
-  prefersGyro: boolean,
+  touch: boolean,
 ): ResolvedTrigger {
   const tokens = triggerTokens(trigger)
   const inputs = new Set<ParallaxInput>()
@@ -78,7 +81,10 @@ export function resolveTrigger(
         inputs.add('hover').add('gyro')
         break
       case 'auto':
-        inputs.add(prefersGyro ? 'gyro' : 'hover')
+        if (touch)
+          inputs.add('gyro').add('scroll')
+        else
+          inputs.add('hover')
         break
     }
   }
@@ -89,6 +95,7 @@ export function resolveTrigger(
     : 'self'
   return {
     inputs,
+    scrollFallback: inputs.has('scroll') && !tokens.includes('scroll'),
     hoverTarget: parseTriggerTarget(targets.hover) ?? target ?? legacyHover,
     scrollTarget: parseTriggerTarget(targets.scroll) ?? target ?? 'self',
     deprecated: tokens.filter(token => token in DEPRECATED_TRIGGERS),
