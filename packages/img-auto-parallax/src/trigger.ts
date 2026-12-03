@@ -64,8 +64,6 @@ export function resolveTrigger(
 ): ResolvedTrigger {
   const tokens = triggerTokens(trigger)
   const inputs = new Set<ParallaxInput>()
-  let explicitScroll = false
-  let autoTouch = false
   for (const token of tokens.length
     ? tokens
     : ['auto']) {
@@ -76,23 +74,17 @@ export function resolveTrigger(
         inputs.add('hover')
         break
       case 'gyro':
-        inputs.add('gyro')
-        break
       case 'scroll':
-        explicitScroll = true
-        inputs.add('scroll')
+        inputs.add(token)
         break
       case 'both':
         inputs.add('hover').add('gyro')
         break
       case 'auto':
-        if (touch) {
-          autoTouch = true
+        if (touch)
           inputs.add('gyro').add('scroll')
-        }
-        else {
+        else
           inputs.add('hover')
-        }
         break
     }
   }
@@ -103,7 +95,7 @@ export function resolveTrigger(
     : 'self'
   return {
     inputs,
-    scrollFallback: autoTouch && !explicitScroll,
+    scrollFallback: inputs.has('scroll') && !tokens.includes('scroll'),
     hoverTarget: parseTriggerTarget(targets.hover) ?? target ?? legacyHover,
     scrollTarget: parseTriggerTarget(targets.scroll) ?? target ?? 'self',
     deprecated: tokens.filter(token => token in DEPRECATED_TRIGGERS),

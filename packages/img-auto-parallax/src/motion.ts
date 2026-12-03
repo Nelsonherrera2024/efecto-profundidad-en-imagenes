@@ -3,7 +3,7 @@ import type { ParallaxFocusBlurOn, ParallaxIdle, ParallaxMultiplier, ParallaxSou
 import { gyroAvailable, hasGyroReading, needsGyroPermission, prefersTouchInput, requestGyroPermission, subscribeGyro } from './gyro'
 import { resolveMultiplier } from './multiplier'
 import { subscribePagePointer } from './page-pointer'
-import { prefersReducedMotion, scrollProgress, subscribeReducedMotion, subscribeScroll } from './scroll'
+import { scrollProgress, subscribeScroll } from './scroll'
 import { documentScrollProgress, resolveTrigger } from './trigger'
 import { clamp1, easeFactor } from './utils'
 
@@ -110,6 +110,7 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
   let unsubscribePage: (() => void) | undefined
   let unsubscribeScroll: (() => void) | undefined
   let scrollMode: 'explicit' | 'fallback' | undefined
+  let reducedMotion: MediaQueryList | undefined
   let hoverInside = false
   let focusUv: [number, number] | null = null
   let focusDirty = false
@@ -185,9 +186,7 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
   }
 
   function onScroll(): void {
-    if (!visible)
-      return
-    if (scrollMode === 'fallback' && prefersReducedMotion())
+    if (!visible || reducedMotion?.matches)
       return
     const scrollTarget = resolvedTrigger().scrollTarget
     if (scrollTarget === 'document') {
@@ -331,20 +330,25 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
     unsubscribeScroll?.()
     unsubscribeScroll = undefined
     scrollMode = nextMode
+    if (!nextMode)
+      return
+    const stopScroll = subscribeScroll(onScroll)
     if (nextMode === 'explicit') {
-      unsubscribeScroll = subscribeScroll(onScroll)
+      unsubscribeScroll = stopScroll
       onScroll()
+      return
     }
-    else if (nextMode === 'fallback') {
-      const stopScroll = subscribeScroll(onScroll)
-      const stopMotion = subscribeReducedMotion((reduced) => {
-        if (reduced && input?.source === 'scroll')
-          release()
-      })
-      unsubscribeScroll = () => {
-        stopScroll()
-        stopMotion()
-      }
+    const query = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    reducedMotion = query
+    const onMotionChange = (): void => {
+      if (query?.matches && input?.source === 'scroll')
+        release()
+    }
+    query?.addEventListener('change', onMotionChange)
+    unsubscribeScroll = () => {
+      stopScroll()
+      query?.removeEventListener('change', onMotionChange)
+      reducedMotion = undefined
     }
   }
 
@@ -355,7 +359,8 @@ export function createParallaxMotion(initial: ParallaxMotionOptions = {}): Paral
     if (wantGyro && !unsubscribeGyro) {
       unsubscribeGyro = subscribeGyro((x, y) => {
         // The first reading takes over from the scroll fallback.
-        updateScrollInput()
+        if (scrollMode === 'fallback')
+          updateScrollInput()
         if (visible)
           steer(x, y, 'gyro')
       })

@@ -6,7 +6,7 @@ import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/vue/t
 import { hasWebGpu, MODEL_PRESETS } from 'img-auto-parallax'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { code } from '../code'
-import { activeDownload, changedAttributes, clearDownloads, depthFor, parallaxProps, resetSettings, settings, usesTouchInput } from '../composables/settings'
+import { activeDownload, changedAttributes, clearDownloads, depthFor, parallaxProps, resetSettings, settings } from '../composables/settings'
 import { photos } from '../gallery'
 import CodeBlock from './CodeBlock.vue'
 import ChoiceControl from './controls/ChoiceControl.vue'
@@ -62,7 +62,7 @@ const state = ref<ParallaxState>('static')
 const touchInput = ref(false)
 let observer: MutationObserver | undefined
 onMounted(() => {
-  touchInput.value = usesTouchInput()
+  touchInput.value = matchMedia('(hover: none) and (pointer: coarse)').matches
   const element = subject.value
   if (!element)
     return

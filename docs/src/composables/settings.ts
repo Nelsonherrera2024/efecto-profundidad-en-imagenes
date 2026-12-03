@@ -64,10 +64,6 @@ const PLAYGROUND_DEFAULTS: Readonly<Settings> = {
 /** The playground's settings, bound to its own <img-auto-parallax> only. */
 export const settings = reactive<Settings>({ ...PLAYGROUND_DEFAULTS })
 
-export function usesTouchInput(): boolean {
-  return window.matchMedia('(hover: none) and (pointer: coarse)').matches
-}
-
 export function resetSettings(): void {
   Object.assign(settings, PLAYGROUND_DEFAULTS)
 }

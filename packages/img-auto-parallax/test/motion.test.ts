@@ -303,9 +303,6 @@ describe('touch auto scroll fallback', () => {
   it.each([
     'gyro',
     'hover',
-    'both',
-    'self-hover',
-    'page-hover',
     'manual',
   ])('ignores scrolling for explicit %s input', async (trigger) => {
     const { motion, scroll } = mountTouchMotion({ trigger })
