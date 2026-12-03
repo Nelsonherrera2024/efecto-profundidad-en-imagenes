@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ImgAutoParallaxElement, ParallaxActiveRenderer, ParallaxState } from 'img-auto-parallax'
+import type { ImgAutoParallaxElement, ParallaxActiveRenderer, ParallaxRendererOption, ParallaxState } from 'img-auto-parallax'
 import type { Code } from '../code'
 import { FileInput, FileInputDropzone, FileInputTrigger } from '@ui-sdk/vue/file-input'
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/vue/tabs'
@@ -161,11 +161,24 @@ const statusLabel = computed(() => {
       : `running · ${activeRenderer.value}`
     case 'loading': return precompiled ? 'loading depth map' : 'loading model'
     case 'unsupported':
+      return settings.renderer === 'webgl' && !precompiled
+        ? 'webgl needs precompiled map · static'
+        : 'depth unavailable · static'
     case 'error': return 'depth unavailable · static'
     default: return settings.disabled || settings.renderer === 'static'
       ? 'static · plain <img>'
       : 'waiting · static'
   }
+})
+
+/** Selecting `webgl` turns on the precompiled map when available so it renders immediately. */
+const rendererModel = computed<ParallaxRendererOption>({
+  get: () => settings.renderer,
+  set(value) {
+    settings.renderer = value
+    if (value === 'webgl' && precompiledAvailable.value)
+      settings.precompiled = true
+  },
 })
 
 const rendererOptions = [
@@ -177,6 +190,9 @@ const rendererOptions = [
 
 /** Shown on the model and resolution hints while the precompiled map stands in for them. */
 const PRECOMPILED_NOTE = ' Ignored while using the precompiled map, which was generated with depth-anything at 518 px.'
+/** Shown on WebGPU-only controls while WebGL is rendering. */
+const WEBGL_NOTE = ' Requires WebGPU.'
+const usingWebGL = computed(() => activeRenderer.value === 'webgl')
 // `manual` needs your own code, so it is left out; none pressed is `auto`.
 const TRIGGER_WORDS = ['hover', 'gyro', 'scroll'] as const
 type TriggerWord = (typeof TRIGGER_WORDS)[number]
@@ -441,7 +457,7 @@ function columnBorders(index: number): string[] {
 
       <div class="p-3.5 gap-4 grid content-start">
         <template v-if="column.id === 'model'">
-          <ChoiceControl v-model="settings.renderer" label="renderer" :description="DESCRIPTIONS.renderer" :options="rendererOptions" />
+          <ChoiceControl v-model="rendererModel" label="renderer" :description="DESCRIPTIONS.renderer" :options="rendererOptions" />
           <SwitchControl v-model="precompiledSwitch" label="use precompiled depth map" :description="precompiledAvailable ? DESCRIPTIONS.precompiled : 'Uploads have no precompiled depth map, so the model runs in your browser.'" :disabled="!precompiledAvailable" />
           <SwitchControl v-model="settings.reuseDepth" label="reuse cached depth map" :description="DESCRIPTIONS.reuseDepth" />
           <div class="gap-4 grid transition-opacity" :class="usingPrecompiled ? 'opacity-40' : ''">
@@ -463,8 +479,10 @@ function columnBorders(index: number): string[] {
 
         <template v-else-if="column.id === 'look'">
           <RangeControl v-model="settings.focusDepth" label="focus-depth" :description="DESCRIPTIONS.focusDepth" :min="0" :max="1" :step="0.01" :format="plain" />
-          <RangeControl v-model="settings.focusBlur" label="focus-blur" :description="DESCRIPTIONS.focusBlur" :min="0" :max="1" :step="0.05" :format="(v: number) => v ? v.toFixed(2) : 'off'" />
-          <ChoiceControl v-model="settings.focusBlurOn" label="focus-blur-on" :description="DESCRIPTIONS.focusBlurOn" :options="focusBlurOnOptions" />
+          <div class="gap-4 grid transition-opacity" :class="usingWebGL ? 'opacity-40' : ''">
+            <RangeControl v-model="settings.focusBlur" label="focus-blur" :description="DESCRIPTIONS.focusBlur + (usingWebGL ? WEBGL_NOTE : '')" :min="0" :max="1" :step="0.05" :format="(v: number) => v ? v.toFixed(2) : 'off'" />
+            <ChoiceControl v-model="settings.focusBlurOn" label="focus-blur-on" :description="DESCRIPTIONS.focusBlurOn + (usingWebGL ? WEBGL_NOTE : '')" :options="focusBlurOnOptions" />
+          </div>
           <SwitchControl v-model="settings.disabled" label="disabled" :description="DESCRIPTIONS.disabled" />
           <button type="button" class="button text-[11px] font-mono px-2.5 h-7 w-fit" @click="resetSettings">
             <span class="i-ph-arrow-counter-clockwise" /> reset
